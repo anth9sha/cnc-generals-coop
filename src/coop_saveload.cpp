@@ -122,9 +122,10 @@ uint32_t g_execLoadCrc32 = 0;
 int g_completedLoads = 0;
 int g_completedSaves = 0;
 
-// Test harness state
+// Test harness / Auto-continue state
 bool g_testSaveSent = false;
 bool g_testLoadSent = false;
+bool g_autoContinueScheduled = false;
 
 std::string g_statusText = "Idle";
 
@@ -426,6 +427,37 @@ void CoopSaveLoad_RequestLoad() {
     g_statusText = "Preparing co-op load...";
 }
 
+bool CoopSaveLoad_HasSyncSave() {
+    std::string p = GetSyncSaveFullPath();
+    if (p.empty()) return false;
+    DWORD attr = GetFileAttributesA(p.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+bool CoopSaveLoad_GetLastSaveInfo(std::wstring& outSummary) {
+    std::string p = GetSyncSaveFullPath();
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (p.empty() || !GetFileAttributesExA(p.c_str(), GetFileExInfoStandard, &fad)) {
+        outSummary = L"Нет кооп-сохранения (начнётся текущая миссия)";
+        return false;
+    }
+    SYSTEMTIME utc{}, loc{};
+    FileTimeToSystemTime(&fad.ftLastWriteTime, &utc);
+    SystemTimeToTzSpecificLocalTime(nullptr, &utc, &loc);
+    double mb = static_cast<double>(fad.nFileSizeLow) / (1024.0 * 1024.0);
+    wchar_t buf[160];
+    std::swprintf(buf, sizeof(buf) / sizeof(buf[0]),
+                  L"coop_sync.sav (%02u.%02u %02u:%02u, %.1f МБ)",
+                  loc.wDay, loc.wMonth, loc.wHour, loc.wMinute, mb);
+    outSummary = buf;
+    return true;
+}
+
+void CoopSaveLoad_ScheduleAutoContinue() {
+    g_autoContinueScheduled = true;
+    CoopLog("CoopSaveLoad: Auto-continue scheduled (will load coop_sync.sav once match reaches frame 30)");
+}
+
 void CoopSaveLoad_ResetForNewGame() {
     g_pendingSaveRequest = false;
     g_pendingLoadRequest = false;
@@ -544,6 +576,15 @@ void CoopSaveLoad_OnLogicFrame(void* gameLogic, uint32_t curFrame) {
         }
         if (g_testSaveSent && !g_testLoadSent && g_completedSaves > 0 && curFrame >= 155) {
             g_testLoadSent = true;
+            CoopSaveLoad_RequestLoad();
+        }
+    }
+
+    // Auto-continue from Co-op Hub ("Продолжить" button)
+    if (g_autoContinueScheduled && CoopCore_GetLocalSlot() == 0 && curFrame >= 30) {
+        g_autoContinueScheduled = false;
+        if (CoopSaveLoad_HasSyncSave()) {
+            CoopLog("CoopSaveLoad: Auto-continue triggering synchronized load @frame=%u", curFrame);
             CoopSaveLoad_RequestLoad();
         }
     }

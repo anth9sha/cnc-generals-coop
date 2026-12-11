@@ -22,16 +22,22 @@ SUPPORTED_EXES = {
 DEFAULT_INI = """[coop]
 enabled=1
 ; net_mode: 0 = LAN / Radmin VPN, 1 = Steam Spacewar (AppID 480)
-net_mode=0
+net_mode=1
 ; difficulty: 0 = Easy, 1 = Normal, 2 = Hard (Brutal)
 difficulty=1
+play_briefings=1
 campaign=USA
 mission=Mission01
 map=Maps\\USA01\\USA01.map
 
 [ai]
-; preset: 0 = Vanilla, 1 = Co-op Balanced, 2 = Co-op Hardcore, 3 = Custom
+; preset: 0 = Classic, 1 = Coop-Balanced, 2 = Hardcore, 3 = Coop-Tough, 4 = Custom
 preset=1
+auto_scale_players=1
+wave_tier=1
+prod_tier=1
+econ_tier=1
+combat_bonus_pct=0
 """
 
 

@@ -17,30 +17,66 @@ static uint32_t ParseIpHostOrder(const char* s) {
     return 0;
 }
 
-void ApplyCoopAiPreset(CoopAiPreset preset, CoopAiScalingConfig& ai) {
+void SyncAiMultipliersFromTiers(CoopAiScalingConfig& ai) {
+    static const float kWaveMult[4] = {1.00f, 0.75f, 0.60f, 0.45f};
+    static const float kProdMult[4] = {1.00f, 0.80f, 0.65f, 0.50f};
+    static const float kCostMult[4] = {1.00f, 0.85f, 0.75f, 0.65f};
+    static const int kCashAmt[4]    = {0,     250,   400,   600};
+    static const int kCashInt[4]    = {300,   360,   300,   210};
+
+    if (ai.waveTier < 0) ai.waveTier = 0;
+    if (ai.waveTier > 3) ai.waveTier = 3;
+    if (ai.prodTier < 0) ai.prodTier = 0;
+    if (ai.prodTier > 3) ai.prodTier = 3;
+    if (ai.econTier < 0) ai.econTier = 0;
+    if (ai.econTier > 3) ai.econTier = 3;
+    if (ai.combatBonusPct < 0) ai.combatBonusPct = 0;
+    if (ai.combatBonusPct > 30) ai.combatBonusPct = 30;
+
+    ai.enemyTeamTimerMult = kWaveMult[ai.waveTier];
+    ai.enemyBuildTimeMult = kProdMult[ai.prodTier];
+    ai.enemyCostMult = kCostMult[ai.econTier];
+    ai.periodicCashAmount = kCashAmt[ai.econTier];
+    ai.periodicCashIntervalFrames = kCashInt[ai.econTier];
+    ai.enemyScriptTimerMult = 0.5f + 0.5f * ai.enemyTeamTimerMult;
+}
+
+void ApplyCoopAiPreset(CoopAiPreset preset, CoopAiScalingConfig& ai, int* outDifficulty) {
     ai.preset = preset;
-    if (preset == CoopAiPreset::Vanilla) {
-        ai.enemyBuildTimeMult = 1.0f;
-        ai.enemyCostMult = 1.0f;
-        ai.periodicCashAmount = 0;
-        ai.periodicCashIntervalFrames = 300;
-        ai.enemyTeamTimerMult = 1.0f;
-        ai.enemyScriptTimerMult = 1.0f;
-    } else if (preset == CoopAiPreset::Balanced) {
-        ai.enemyBuildTimeMult = 0.70f;
-        ai.enemyCostMult = 0.80f;
-        ai.periodicCashAmount = 300;
-        ai.periodicCashIntervalFrames = 300;
-        ai.enemyTeamTimerMult = 0.65f;
-        ai.enemyScriptTimerMult = 0.80f;
-    } else if (preset == CoopAiPreset::Hardcore) {
-        ai.enemyBuildTimeMult = 0.50f;
-        ai.enemyCostMult = 0.65f;
-        ai.periodicCashAmount = 600;
-        ai.periodicCashIntervalFrames = 210;
-        ai.enemyTeamTimerMult = 0.45f;
-        ai.enemyScriptTimerMult = 0.65f;
+    switch (preset) {
+        case CoopAiPreset::Vanilla:
+            ai.waveTier = 0;
+            ai.prodTier = 0;
+            ai.econTier = 0;
+            ai.combatBonusPct = 0;
+            if (outDifficulty) *outDifficulty = 1;
+            break;
+        case CoopAiPreset::Balanced:
+            ai.waveTier = 1;
+            ai.prodTier = 1;
+            ai.econTier = 1;
+            ai.combatBonusPct = 0;
+            if (outDifficulty) *outDifficulty = 1;
+            break;
+        case CoopAiPreset::Tough:
+            ai.waveTier = 2;
+            ai.prodTier = 2;
+            ai.econTier = 2;
+            ai.combatBonusPct = 10;
+            if (outDifficulty) *outDifficulty = 2;
+            break;
+        case CoopAiPreset::Hardcore:
+            ai.waveTier = 3;
+            ai.prodTier = 3;
+            ai.econTier = 3;
+            ai.combatBonusPct = 20;
+            if (outDifficulty) *outDifficulty = 2;
+            break;
+        case CoopAiPreset::Custom:
+        default:
+            break;
     }
+    SyncAiMultipliersFromTiers(ai);
 }
 
 void LoadCoopConfig(const char* gameDir) {
@@ -51,6 +87,7 @@ void LoadCoopConfig(const char* gameDir) {
     g_coopConfig.enabled = GetPrivateProfileIntA("coop", "enabled", 1, iniPath) != 0;
     g_coopConfig.netMode = static_cast<CoopNetMode>(GetPrivateProfileIntA("coop", "net_mode", 0, iniPath));
     g_coopConfig.difficulty = GetPrivateProfileIntA("coop", "difficulty", 1, iniPath);
+    g_coopConfig.playBriefings = GetPrivateProfileIntA("coop", "play_briefings", 1, iniPath) != 0;
 
     GetPrivateProfileStringA("coop", "campaign", "USA", buf, sizeof(buf), iniPath);
     g_coopConfig.campaignName = buf;
@@ -60,14 +97,17 @@ void LoadCoopConfig(const char* gameDir) {
     g_coopConfig.mapPath = buf;
 
     int presetInt = GetPrivateProfileIntA("ai", "preset", 1, iniPath);
-    ApplyCoopAiPreset(static_cast<CoopAiPreset>(presetInt), g_coopConfig.ai);
+    g_coopConfig.ai.autoScaleByPlayers = GetPrivateProfileIntA("ai", "auto_scale_players", 1, iniPath) != 0;
     if (presetInt == static_cast<int>(CoopAiPreset::Custom)) {
-        GetPrivateProfileStringA("ai", "build_time_mult", "0.70", buf, sizeof(buf), iniPath);
-        g_coopConfig.ai.enemyBuildTimeMult = static_cast<float>(std::atof(buf));
-        GetPrivateProfileStringA("ai", "cost_mult", "0.80", buf, sizeof(buf), iniPath);
-        g_coopConfig.ai.enemyCostMult = static_cast<float>(std::atof(buf));
-        g_coopConfig.ai.periodicCashAmount = GetPrivateProfileIntA("ai", "periodic_cash", 300, iniPath);
-        g_coopConfig.ai.periodicCashIntervalFrames = GetPrivateProfileIntA("ai", "periodic_cash_frames", 300, iniPath);
+        g_coopConfig.ai.preset = CoopAiPreset::Custom;
+        g_coopConfig.ai.waveTier = GetPrivateProfileIntA("ai", "wave_tier", 1, iniPath);
+        g_coopConfig.ai.prodTier = GetPrivateProfileIntA("ai", "prod_tier", 1, iniPath);
+        g_coopConfig.ai.econTier = GetPrivateProfileIntA("ai", "econ_tier", 1, iniPath);
+        g_coopConfig.ai.combatBonusPct = GetPrivateProfileIntA("ai", "combat_bonus_pct", 0, iniPath);
+        SyncAiMultipliersFromTiers(g_coopConfig.ai);
+    } else {
+        if (presetInt < 0 || presetInt > 3) presetInt = 1;
+        ApplyCoopAiPreset(static_cast<CoopAiPreset>(presetInt), g_coopConfig.ai);
     }
 
     // Environment overrides (used by automated QA harness)
@@ -111,7 +151,7 @@ void LoadCoopConfig(const char* gameDir) {
     }
     if (const char* envAi = std::getenv("GENERALS_COOP_AI_PRESET")) {
         int p = std::atoi(envAi);
-        if (p >= 0 && p <= 3) {
+        if (p >= 0 && p <= 4) {
             ApplyCoopAiPreset(static_cast<CoopAiPreset>(p), g_coopConfig.ai);
         }
     }
@@ -124,12 +164,14 @@ void LoadCoopConfig(const char* gameDir) {
         if (nm >= 0 && nm <= 2) g_coopConfig.netMode = static_cast<CoopNetMode>(nm);
     }
 
-    CoopLog("Config loaded: enabled=%d netMode=%d map=%s diff=%d aiPreset=%d localIP=0x%08X peers=%d",
+    CoopLog("Config loaded: enabled=%d netMode=%d map=%s diff=%d aiPreset=%d autoScale=%d combat=+%d%% localIP=0x%08X peers=%d",
             g_coopConfig.enabled ? 1 : 0,
             static_cast<int>(g_coopConfig.netMode),
             g_coopConfig.mapPath.c_str(),
             g_coopConfig.difficulty,
             static_cast<int>(g_coopConfig.ai.preset),
+            g_coopConfig.ai.autoScaleByPlayers ? 1 : 0,
+            g_coopConfig.ai.combatBonusPct,
             g_coopConfig.virtualLocalIp,
             g_coopConfig.peerCount);
 }
@@ -143,9 +185,20 @@ void SaveCoopConfig(const char* gameDir) {
     WritePrivateProfileStringA("coop", "net_mode", num, iniPath);
     std::snprintf(num, sizeof(num), "%d", g_coopConfig.difficulty);
     WritePrivateProfileStringA("coop", "difficulty", num, iniPath);
+    WritePrivateProfileStringA("coop", "play_briefings", g_coopConfig.playBriefings ? "1" : "0", iniPath);
     WritePrivateProfileStringA("coop", "campaign", g_coopConfig.campaignName.c_str(), iniPath);
     WritePrivateProfileStringA("coop", "mission", g_coopConfig.missionName.c_str(), iniPath);
     WritePrivateProfileStringA("coop", "map", g_coopConfig.mapPath.c_str(), iniPath);
+
     std::snprintf(num, sizeof(num), "%d", static_cast<int>(g_coopConfig.ai.preset));
     WritePrivateProfileStringA("ai", "preset", num, iniPath);
+    WritePrivateProfileStringA("ai", "auto_scale_players", g_coopConfig.ai.autoScaleByPlayers ? "1" : "0", iniPath);
+    std::snprintf(num, sizeof(num), "%d", g_coopConfig.ai.waveTier);
+    WritePrivateProfileStringA("ai", "wave_tier", num, iniPath);
+    std::snprintf(num, sizeof(num), "%d", g_coopConfig.ai.prodTier);
+    WritePrivateProfileStringA("ai", "prod_tier", num, iniPath);
+    std::snprintf(num, sizeof(num), "%d", g_coopConfig.ai.econTier);
+    WritePrivateProfileStringA("ai", "econ_tier", num, iniPath);
+    std::snprintf(num, sizeof(num), "%d", g_coopConfig.ai.combatBonusPct);
+    WritePrivateProfileStringA("ai", "combat_bonus_pct", num, iniPath);
 }

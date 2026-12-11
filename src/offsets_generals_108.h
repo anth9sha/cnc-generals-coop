@@ -31,7 +31,8 @@ constexpr uintptr_t kPtr_TheMultiplayerSettings = 0x0096D148;
 constexpr uintptr_t kPtr_TheWindowManager       = 0x0096D1E4;
 constexpr uintptr_t kPtr_TheInGameUI            = 0x0096D378;
 constexpr uintptr_t kPtr_TheCampaignManager     = 0x0096D38C;
-constexpr uintptr_t kPtr_TheDisplay             = 0x0096AE80;
+constexpr uintptr_t kPtr_TheDisplayMovie          = 0x0096B9F0; // Display* (vtbl+0xA0 playMovie, +0xA4 stopMovie, +0xA8 isMoviePlaying)
+constexpr uintptr_t kPtr_TheDisplay               = 0x0096AE80;
 constexpr uintptr_t kPtr_TheShell               = 0x00970560;
 
 // StaticNameKey globals (call kFn_StaticNameKey_Key with ecx = addr)
@@ -75,6 +76,12 @@ constexpr uintptr_t kOff_Network_ConnMgr            = 0x08;   // ConnectionManag
 constexpr uintptr_t kOff_Network_LastFrame          = 0x0C;   // UnsignedInt
 constexpr uintptr_t kOff_Network_RunAhead           = 0x14;   // Int
 constexpr uintptr_t kOff_Network_LastExecFrame      = 0x1C;   // UnsignedInt
+constexpr uintptr_t kOff_GameWindow_Status          = 0x04;   // UnsignedInt (bit 0x10 = HIDDEN)
+constexpr uintptr_t kOff_GameWindow_Width           = 0x08;   // Int
+constexpr uintptr_t kOff_GameWindow_Height          = 0x0C;   // Int
+constexpr uintptr_t kOff_GameWindow_RelX            = 0x10;   // Int
+constexpr uintptr_t kOff_GameWindow_RelY            = 0x14;   // Int
+constexpr uintptr_t kOff_GameWindow_Parent          = 0x1F0;  // GameWindow*
 
 // GameMessage::Type constants (verified from GameLogic::dispatch 0x005C7CC0)
 constexpr int kMsg_CreateTeam0                = 0x3EE;
@@ -138,6 +145,7 @@ constexpr uintptr_t kFn_ScriptActions_DoVictory     = 0x00523870;
 constexpr uintptr_t kFn_ScriptActions_DoDefeat      = 0x00523970;
 constexpr uintptr_t kFn_ThingTemplate_CalcTime      = 0x0049C5A0;
 constexpr uintptr_t kFn_ThingTemplate_CalcCost      = 0x0049C5C0;
+constexpr uintptr_t kFn_ActiveBody_AttemptDamage    = 0x00638A40;
 constexpr uintptr_t kFn_AI_DestroyGroup             = 0x00498DD0;
 
 // Mid-function patch sites inside GameLogic::startNewGame (0x00491880)

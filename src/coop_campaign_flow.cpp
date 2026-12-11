@@ -15,6 +15,9 @@ bool SteamNet_IsLobbyHost();
 int CoopCore_GetLocalSlot();
 bool IsCoopMatchActive();
 void CoopSaveLoad_HandlePacket(const uint8_t* data, int len, uint32_t senderIpHost);
+void CoopLauncher_HandlePacket(const uint8_t* data, int len, uint32_t senderIpHost);
+bool CoopLauncher_IsLobbyHost();
+bool CoopLauncher_IsLobbyGuest();
 
 namespace {
 
@@ -26,16 +29,15 @@ struct CoopMetaPacket {
     uint32_t magic;
     uint8_t version;
     uint8_t type;
-    uint16_t reserved;
+    uint8_t autoScaleByPlayers;
+    uint8_t playBriefings;
     uint32_t missionSeq;
     int32_t difficulty;
     int32_t aiPreset;
-    float enemyBuildTimeMult;
-    float enemyCostMult;
-    int32_t periodicCashAmount;
-    int32_t periodicCashIntervalFrames;
-    float enemyTeamTimerMult;
-    float enemyScriptTimerMult;
+    int32_t waveTier;
+    int32_t prodTier;
+    int32_t econTier;
+    int32_t combatBonusPct;
     char campaignName[32];
     char missionName[32];
     char mapPath[128];
@@ -45,35 +47,36 @@ struct CoopMetaPacket {
 struct MissionEntry {
     const char* campaign;
     const char* mission;
-    const char* label;
+    const char* labelEn;
+    const wchar_t* labelRu;
     const char* mapPath;
     const char* nextMission;
     const char* introMovie;
 };
 
 static const MissionEntry kGeneralsMissions[] = {
-    {"TRAINING", "Mission01", "Training 1: Basic Training",      "Maps\\Training01\\Training01.map", nullptr,     "TrainingCampaign"},
-    {"USA",      "Mission01", "USA 1: Final Justice",            "Maps\\USA01\\USA01.map",           "Mission02", "USACampaign1"},
-    {"USA",      "Mission02", "USA 2: Storm in the Desert",      "Maps\\USA02\\USA02.map",           "Mission03", "USACampaign2"},
-    {"USA",      "Mission03", "USA 3: Guardians of Freedom",     "Maps\\USA03\\USA03.map",           "Mission04", "USACampaign3"},
-    {"USA",      "Mission04", "USA 4: Operation Black Sheep",    "Maps\\USA04\\USA04.map",           "Mission05", "USACampaign4"},
-    {"USA",      "Mission05", "USA 5: Blue Eagle",               "Maps\\USA06\\USA06.map",           "Mission06", "USACampaign5"},
-    {"USA",      "Mission06", "USA 6: Desperate Union",          "Maps\\USA07\\USA07.map",           "Mission07", "USACampaign6"},
-    {"USA",      "Mission07", "USA 7: Last Call",                "Maps\\USA08\\USA08.map",           nullptr,     "USACampaign7"},
-    {"GLA",      "Mission01", "GLA 1: Operation Black Rain",     "Maps\\GLA01\\GLA01.map",           "Mission02", "GLACampaign1"},
-    {"GLA",      "Mission02", "GLA 2: Convoy Raid",              "Maps\\GLA02\\GLA02.map",           "Mission04", "GLACampaign2"},
-    {"GLA",      "Mission04", "GLA 3: Dam Destruction",          "Maps\\GLA04\\GLA04.map",           "Mission05", "GLACampaign4"},
-    {"GLA",      "Mission05", "GLA 4: Toxic River",              "Maps\\GLA05\\GLA05.map",           "Mission06", "GLACampaign5"},
-    {"GLA",      "Mission06", "GLA 5: Splinter Cell",            "Maps\\GLA06\\GLA06.map",           "Mission07", "GLACampaign6"},
-    {"GLA",      "Mission07", "GLA 6: Rogue General",            "Maps\\GLA07\\GLA07.map",           "Mission08", "GLACampaign7"},
-    {"GLA",      "Mission08", "GLA 7: Baikonur Assault",         "Maps\\GLA08\\GLA08.map",           nullptr,     "GLACampaign8"},
-    {"China",    "Mission01", "China 1: Dragon's Gate",          "Maps\\CHI01\\CHI01.map",           "Mission02", "ChinaCampaign1"},
-    {"China",    "Mission02", "China 2: Hong Kong",              "Maps\\CHI02\\CHI02.map",           "Mission03", "ChinaCampaign2"},
-    {"China",    "Mission03", "China 3: Three Gorges Dam",       "Maps\\CHI03\\CHI03.map",           "Mission04", "ChinaCampaign3"},
-    {"China",    "Mission04", "China 4: Bridge Assault",         "Maps\\CHI04\\CHI04.map",           "Mission05", "ChinaCampaign4"},
-    {"China",    "Mission05", "China 5: Scorched Earth",         "Maps\\CHI05\\CHI05.map",           "Mission06", "ChinaCampaign5"},
-    {"China",    "Mission06", "China 6: Dead in Their Tracks",   "Maps\\CHI06\\CHI06.map",           "Mission07", "ChinaCampaign6"},
-    {"China",    "Mission07", "China 7: Nuclear Winter",         "Maps\\CHI07\\CHI07.map",           nullptr,     "ChinaCampaign7"},
+    {"TRAINING", "Mission01", "Training 1: Basic Training",    L"Обучение: Базовый курс",             "Maps\\Training01\\Training01.map", nullptr,     "TrainingCampaign"},
+    {"USA",      "Mission01", "USA 1: Final Justice",          L"США 1: Последнее правосудие",        "Maps\\USA01\\USA01.map",           "Mission02", "USACampaign1"},
+    {"USA",      "Mission02", "USA 2: Storm in the Desert",    L"США 2: Буря в пустыне",              "Maps\\USA02\\USA02.map",           "Mission03", "USACampaign2"},
+    {"USA",      "Mission03", "USA 3: Guardians of Freedom",   L"США 3: Стражи свободы",              "Maps\\USA03\\USA03.map",           "Mission04", "USACampaign3"},
+    {"USA",      "Mission04", "USA 4: Operation Black Sheep",  L"США 4: Операция «Паршивая овца»",    "Maps\\USA04\\USA04.map",           "Mission05", "USACampaign4"},
+    {"USA",      "Mission05", "USA 5: Blue Eagle",             L"США 5: Голубой орёл",                "Maps\\USA06\\USA06.map",           "Mission06", "USACampaign5"},
+    {"USA",      "Mission06", "USA 6: Desperate Union",        L"США 6: Отчаянный союз",              "Maps\\USA07\\USA07.map",           "Mission07", "USACampaign6"},
+    {"USA",      "Mission07", "USA 7: Last Call",              L"США 7: Последний звонок",            "Maps\\USA08\\USA08.map",           nullptr,     "USACampaign7"},
+    {"GLA",      "Mission01", "GLA 1: Operation Black Rain",   L"ГАО 1: Операция «Чёрный дождь»",     "Maps\\GLA01\\GLA01.map",           "Mission02", "GLACampaign1"},
+    {"GLA",      "Mission02", "GLA 2: Convoy Raid",            L"ГАО 2: Налёт на конвой",             "Maps\\GLA02\\GLA02.map",           "Mission04", "GLACampaign2"},
+    {"GLA",      "Mission04", "GLA 3: Dam Destruction",        L"ГАО 3: Разрушение дамбы",            "Maps\\GLA04\\GLA04.map",           "Mission05", "GLACampaign4"},
+    {"GLA",      "Mission05", "GLA 4: Toxic River",            L"ГАО 4: Ядовитая река",               "Maps\\GLA05\\GLA05.map",           "Mission06", "GLACampaign5"},
+    {"GLA",      "Mission06", "GLA 5: Splinter Cell",          L"ГАО 5: Раскол",                      "Maps\\GLA06\\GLA06.map",           "Mission07", "GLACampaign6"},
+    {"GLA",      "Mission07", "GLA 6: Rogue General",          L"ГАО 6: Мятежный генерал",            "Maps\\GLA07\\GLA07.map",           "Mission08", "GLACampaign7"},
+    {"GLA",      "Mission08", "GLA 7: Baikonur Assault",       L"ГАО 7: Штурм Байконура",             "Maps\\GLA08\\GLA08.map",           nullptr,     "GLACampaign8"},
+    {"China",    "Mission01", "China 1: Dragon's Gate",        L"Китай 1: Врата дракона",             "Maps\\CHI01\\CHI01.map",           "Mission02", "ChinaCampaign1"},
+    {"China",    "Mission02", "China 2: Hong Kong",            L"Китай 2: Гонконг",                   "Maps\\CHI02\\CHI02.map",           "Mission03", "ChinaCampaign2"},
+    {"China",    "Mission03", "China 3: Three Gorges Dam",     L"Китай 3: Дамба «Три ущелья»",        "Maps\\CHI03\\CHI03.map",           "Mission04", "ChinaCampaign3"},
+    {"China",    "Mission04", "China 4: Bridge Assault",       L"Китай 4: Штурм моста",               "Maps\\CHI04\\CHI04.map",           "Mission05", "ChinaCampaign4"},
+    {"China",    "Mission05", "China 5: Scorched Earth",       L"Китай 5: Выжженная земля",           "Maps\\CHI05\\CHI05.map",           "Mission06", "ChinaCampaign5"},
+    {"China",    "Mission06", "China 6: Dead in Their Tracks", L"Китай 6: Внезапный удар",            "Maps\\CHI06\\CHI06.map",           "Mission07", "ChinaCampaign6"},
+    {"China",    "Mission07", "China 7: Nuclear Winter",       L"Китай 7: Ядерная зима",              "Maps\\CHI07\\CHI07.map",           nullptr,     "ChinaCampaign7"},
 };
 
 constexpr int kMissionCount = static_cast<int>(sizeof(kGeneralsMissions) / sizeof(kGeneralsMissions[0]));
@@ -114,6 +117,9 @@ bool IsAuthoritativeHost() {
     if (roleOverride == 1) return true;
     if (roleOverride == 2) return false;
 
+    if (CoopLauncher_IsLobbyGuest()) return false;
+    if (CoopLauncher_IsLobbyHost()) return true;
+
     void* net = *reinterpret_cast<void**>(gen108::kPtr_TheNetwork);
     if (net) {
         return CoopCore_GetLocalSlot() == 0;
@@ -138,7 +144,6 @@ void SyncEngineCampaignManager() {
     void* cm = *reinterpret_cast<void**>(gen108::kPtr_TheCampaignManager);
     if (!cm) return;
 
-    // Resolve campaign & mission names from mapPath if overridden via env
     int idx = FindMissionIndexByMap(g_coopConfig.mapPath.c_str());
     if (idx >= 0) {
         g_coopConfig.campaignName = kGeneralsMissions[idx].campaign;
@@ -154,7 +159,6 @@ void SyncEngineCampaignManager() {
     fnAssign(&campAscii, g_coopConfig.campaignName.c_str());
     fnAssign(&missAscii, g_coopConfig.missionName.c_str());
 
-    // CampaignManager::setCampaignAndMission(AsciiString camp, AsciiString miss) frees both by value
     reinterpret_cast<FnSetCampMission>(gen108::kFn_CampaignMgr_SetCampMission)(cm, campAscii, missAscii);
     *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(cm) + gen108::kOff_CampaignMgr_Difficulty) = g_coopConfig.difficulty;
     *reinterpret_cast<uint8_t*>(reinterpret_cast<uint8_t*>(cm) + gen108::kOff_CampaignMgr_IsVictorious) = 0;
@@ -171,7 +175,20 @@ int CoopCampaign_GetMissionCount() {
 
 const char* CoopCampaign_GetMissionLabel(int idx) {
     if (idx < 0 || idx >= kMissionCount) return "";
-    return kGeneralsMissions[idx].label;
+    return kGeneralsMissions[idx].labelEn;
+}
+
+const wchar_t* CoopCampaign_GetMissionLabelRu(int idx) {
+    if (idx < 0 || idx >= kMissionCount) return L"";
+    return kGeneralsMissions[idx].labelRu;
+}
+
+const char* CoopCampaign_GetCurrentIntroMovie() {
+    int idx = FindMissionIndexByMap(g_coopConfig.mapPath.c_str());
+    if (idx >= 0 && kGeneralsMissions[idx].introMovie) {
+        return kGeneralsMissions[idx].introMovie;
+    }
+    return nullptr;
 }
 
 int CoopCampaign_GetCurrentMissionIndex() {
@@ -183,23 +200,23 @@ int CoopCampaign_GetCurrentMissionIndex() {
             return i;
         }
     }
-    return 1; // USA01 default
+    return 1;
 }
 
 void CoopCampaign_BroadcastConfig() {
     CoopMetaPacket pkt{};
     pkt.magic = kCoopSidebandMagic;
-    pkt.version = 1;
+    pkt.version = 2;
     pkt.type = kPktType_Meta;
+    pkt.autoScaleByPlayers = g_coopConfig.ai.autoScaleByPlayers ? 1 : 0;
+    pkt.playBriefings = g_coopConfig.playBriefings ? 1 : 0;
     pkt.missionSeq = g_localMissionSeq;
     pkt.difficulty = g_coopConfig.difficulty;
     pkt.aiPreset = static_cast<int32_t>(g_coopConfig.ai.preset);
-    pkt.enemyBuildTimeMult = g_coopConfig.ai.enemyBuildTimeMult;
-    pkt.enemyCostMult = g_coopConfig.ai.enemyCostMult;
-    pkt.periodicCashAmount = g_coopConfig.ai.periodicCashAmount;
-    pkt.periodicCashIntervalFrames = g_coopConfig.ai.periodicCashIntervalFrames;
-    pkt.enemyTeamTimerMult = g_coopConfig.ai.enemyTeamTimerMult;
-    pkt.enemyScriptTimerMult = g_coopConfig.ai.enemyScriptTimerMult;
+    pkt.waveTier = g_coopConfig.ai.waveTier;
+    pkt.prodTier = g_coopConfig.ai.prodTier;
+    pkt.econTier = g_coopConfig.ai.econTier;
+    pkt.combatBonusPct = g_coopConfig.ai.combatBonusPct;
     std::snprintf(pkt.campaignName, sizeof(pkt.campaignName), "%s", g_coopConfig.campaignName.c_str());
     std::snprintf(pkt.missionName, sizeof(pkt.missionName), "%s", g_coopConfig.missionName.c_str());
     std::snprintf(pkt.mapPath, sizeof(pkt.mapPath), "%s", g_coopConfig.mapPath.c_str());
@@ -218,7 +235,16 @@ void CoopCampaign_SelectMission(int idx, bool saveAndBroadcast) {
         SaveConfigNextToExe();
         CoopCampaign_BroadcastConfig();
     }
-    CoopLog("CampaignFlow: Selected [%d] %s (%s)", idx, kGeneralsMissions[idx].label, kGeneralsMissions[idx].mapPath);
+    CoopLog("CampaignFlow: Selected [%d] %s (%s)", idx, kGeneralsMissions[idx].labelEn, kGeneralsMissions[idx].mapPath);
+}
+
+void CoopCampaign_SelectCampaignFirst(const char* campaignName) {
+    for (int i = 0; i < kMissionCount; ++i) {
+        if (_stricmp(kGeneralsMissions[i].campaign, campaignName) == 0) {
+            CoopCampaign_SelectMission(i, true);
+            return;
+        }
+    }
 }
 
 void CoopCampaign_NotifyConfigChanged() {
@@ -231,14 +257,12 @@ void CoopCampaign_NotifyConfigChanged() {
 void CoopCampaign_PumpSideband() {
     if (!g_coopConfig.enabled) return;
 
-    // Host periodically broadcasts mission + AI config while in lobby or after updates
     DWORD now = GetTickCount();
-    if (IsAuthoritativeHost() && now - g_lastBroadcastTick >= 750) {
+    if (IsAuthoritativeHost() && now - g_lastBroadcastTick >= 700) {
         g_lastBroadcastTick = now;
         CoopCampaign_BroadcastConfig();
     }
 
-    // Drain incoming sideband packets (meta + save/load)
     std::vector<uint8_t> pkt;
     uint32_t senderIp = 0;
     for (int iter = 0; iter < 32 && CoopSideband_Poll(pkt, senderIp); ++iter) {
@@ -249,7 +273,7 @@ void CoopCampaign_PumpSideband() {
         uint8_t pktType = pkt[5];
 
         if (pktType == kPktType_Meta && pkt.size() >= sizeof(CoopMetaPacket)) {
-            if (IsAuthoritativeHost()) continue; // Host does not overwrite its own config
+            if (IsAuthoritativeHost()) continue;
             CoopMetaPacket mp{};
             std::memcpy(&mp, pkt.data(), sizeof(mp));
             mp.campaignName[sizeof(mp.campaignName) - 1] = '\0';
@@ -259,25 +283,35 @@ void CoopCampaign_PumpSideband() {
             bool changed = (mp.missionSeq != g_lastSyncedSeq) ||
                            (_stricmp(g_coopConfig.mapPath.c_str(), mp.mapPath) != 0) ||
                            (g_coopConfig.difficulty != mp.difficulty) ||
-                           (static_cast<int>(g_coopConfig.ai.preset) != mp.aiPreset);
+                           (static_cast<int>(g_coopConfig.ai.preset) != mp.aiPreset) ||
+                           (g_coopConfig.ai.waveTier != mp.waveTier) ||
+                           (g_coopConfig.ai.prodTier != mp.prodTier) ||
+                           (g_coopConfig.ai.econTier != mp.econTier) ||
+                           (g_coopConfig.ai.combatBonusPct != mp.combatBonusPct) ||
+                           ((g_coopConfig.ai.autoScaleByPlayers ? 1 : 0) != mp.autoScaleByPlayers) ||
+                           ((g_coopConfig.playBriefings ? 1 : 0) != mp.playBriefings);
             if (changed) {
                 g_lastSyncedSeq = mp.missionSeq;
                 g_coopConfig.campaignName = mp.campaignName;
                 g_coopConfig.missionName = mp.missionName;
                 g_coopConfig.mapPath = mp.mapPath;
                 g_coopConfig.difficulty = mp.difficulty;
+                g_coopConfig.playBriefings = (mp.playBriefings != 0);
                 g_coopConfig.ai.preset = static_cast<CoopAiPreset>(mp.aiPreset);
-                g_coopConfig.ai.enemyBuildTimeMult = mp.enemyBuildTimeMult;
-                g_coopConfig.ai.enemyCostMult = mp.enemyCostMult;
-                g_coopConfig.ai.periodicCashAmount = mp.periodicCashAmount;
-                g_coopConfig.ai.periodicCashIntervalFrames = mp.periodicCashIntervalFrames;
-                g_coopConfig.ai.enemyTeamTimerMult = mp.enemyTeamTimerMult;
-                g_coopConfig.ai.enemyScriptTimerMult = mp.enemyScriptTimerMult;
-                CoopLog("CampaignFlow: Synced config from Host (seq=%u) -> %s/%s (%s) diff=%d aiPreset=%d",
-                        mp.missionSeq, mp.campaignName, mp.missionName, mp.mapPath, mp.difficulty, mp.aiPreset);
+                g_coopConfig.ai.autoScaleByPlayers = (mp.autoScaleByPlayers != 0);
+                g_coopConfig.ai.waveTier = mp.waveTier;
+                g_coopConfig.ai.prodTier = mp.prodTier;
+                g_coopConfig.ai.econTier = mp.econTier;
+                g_coopConfig.ai.combatBonusPct = mp.combatBonusPct;
+                SyncAiMultipliersFromTiers(g_coopConfig.ai);
+                CoopLog("CampaignFlow: Synced config from Host (seq=%u) -> %s/%s (%s) diff=%d aiPreset=%d autoScale=%d combat=+%d%%",
+                        mp.missionSeq, mp.campaignName, mp.missionName, mp.mapPath,
+                        mp.difficulty, mp.aiPreset, mp.autoScaleByPlayers, mp.combatBonusPct);
             }
-        } else {
+        } else if (pktType >= 2 && pktType <= 5) {
             CoopSaveLoad_HandlePacket(pkt.data(), static_cast<int>(pkt.size()), senderIp);
+        } else if (pktType >= 6 && pktType <= 9) {
+            CoopLauncher_HandlePacket(pkt.data(), static_cast<int>(pkt.size()), senderIp);
         }
     }
 }
@@ -296,7 +330,6 @@ void CoopCampaign_OnGameStart() {
 void CoopCampaign_OnVictory();
 
 void CoopCampaign_OnLogicFrame(uint32_t curFrame) {
-    // Automated test helper: trigger ScriptActions::doVictory at configured frame
     static int testVicFrame = -2;
     if (testVicFrame == -2) {
         const char* e = std::getenv("GENERALS_COOP_TEST_VICTORY_FRAME");

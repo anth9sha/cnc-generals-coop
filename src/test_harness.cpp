@@ -12,6 +12,7 @@
 void CoopOverlay_Draw(IDirect3DDevice8* dev);
 void CoopOverlay_OnDeviceReset();
 void CoopCampaign_PumpSideband();
+void CoopLauncher_Tick(HWND hwnd);
 bool InitSteamCoop();
 bool SteamNet_IsActive();
 
@@ -223,12 +224,10 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
         }
     }
     CoopCampaign_PumpSideband();
+    CoopLauncher_Tick(g_gameHwnd);
     CoopOverlay_Draw(dev);
 
     if (g_coopConfig.dumpScreenshots && !g_coopConfig.screenshotDir.empty()) {
-        // Draw tiny 10x10 frame-counter heartbeat bar at top-left to prove live frames
-        D3DRECT rc{2, 2, 12 + (frameIdx % 40), 10};
-        dev->Clear(1, &rc, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0, 255, 128), 1.0f, 0);
         DWORD now = GetTickCount();
         if (now - g_lastShotTick >= 2000) {
             g_lastShotTick = now;

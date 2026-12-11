@@ -21,6 +21,7 @@ add_library(dinput8 SHARED
     src/coop_ai_scaling.cpp
     src/coop_campaign_flow.cpp
     src/coop_saveload.cpp
+    src/coop_launcher.cpp
     src/coop_overlay.cpp
     src/test_harness.cpp
     src/dinput8.def
