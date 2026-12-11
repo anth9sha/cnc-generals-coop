@@ -13,6 +13,7 @@ bool CoopLauncher_IsBriefingPlaying();
 bool CoopLauncher_IsTacticalHudVisible();
 bool InitSteamCoop();
 bool SteamNet_IsActive();
+void TestHarness_TryAttachDeviceVtbl();
 void CoopQol_TickCameraPan();
 
 namespace {
@@ -269,6 +270,7 @@ void __fastcall Hook_GameEngine_Update(void* thisPtr, void* /*edx*/) {
             InitSteamCoop();
         }
     }
+    TestHarness_TryAttachDeviceVtbl();
 
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
