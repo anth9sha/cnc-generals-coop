@@ -35,6 +35,8 @@ constexpr uintptr_t kPtr_TheDisplayMovie          = 0x0096B9F0; // Display* (vtb
 constexpr uintptr_t kPtr_TheDisplay               = 0x0096AE80;
 constexpr uintptr_t kPtr_TheShell               = 0x00970560;
 
+constexpr uintptr_t kPtr_ApplicationHWnd          = 0x00968E28;
+
 // StaticNameKey globals (call kFn_StaticNameKey_Key with ecx = addr)
 constexpr uintptr_t kKey_playerName             = 0x00973630;
 constexpr uintptr_t kKey_multiplayerIsLocal     = 0x009738D8;
@@ -147,6 +149,8 @@ constexpr uintptr_t kFn_ThingTemplate_CalcTime      = 0x0049C5A0;
 constexpr uintptr_t kFn_ThingTemplate_CalcCost      = 0x0049C5C0;
 constexpr uintptr_t kFn_ActiveBody_AttemptDamage    = 0x00638A40;
 constexpr uintptr_t kFn_AI_DestroyGroup             = 0x00498DD0;
+
+constexpr uintptr_t kFn_GameEngine_Update           = 0x0040B5C0;
 
 // Mid-function patch sites inside GameLogic::startNewGame (0x00491880)
 constexpr uintptr_t kPatch_StartNewGame_PrepareMP   = 0x00492295; // call 0x4c23d0

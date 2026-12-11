@@ -1,5 +1,7 @@
 #include "coop_config.h"
 #include "coop_log.h"
+#include "offsets_generals_108.h"
+#include <MinHook.h>
 #include <d3d8.h>
 #include <windows.h>
 #include <cstdint>
@@ -46,6 +48,8 @@ bool CoopLauncher_IsLaunching();
 const wchar_t* CoopLauncher_GetLaunchStatusRu();
 void CoopLauncher_CancelLaunch();
 void CoopLauncher_RequestStartMatch(bool autoContinueSave);
+void CoopCampaign_PumpSideband();
+void CoopLauncher_Tick(HWND hwnd);
 
 namespace {
 
@@ -114,6 +118,20 @@ bool g_dirty = true;
 HWND g_cachedHwnd = nullptr;
 WNDPROC g_origWndProc = nullptr;
 
+// D3D8-free Win32 layered overlay state (used in live play for 100% GenTool & Alt+Tab compatibility)
+HWND g_overlayHwnd = nullptr;
+bool g_overlayClassRegistered = false;
+bool g_trackingMouseLeave = false;
+int g_winPlacedX = 0;
+int g_winPlacedY = 0;
+int g_winPlacedW = 0;
+int g_winPlacedH = 0;
+bool g_winPlacedTopmost = false;
+bool g_winClickThrough = false;
+
+using FnGameEngineUpdate = void(__thiscall*)(void*);
+FnGameEngineUpdate g_origGameEngineUpdate = nullptr;
+
 DrawMode g_curMode = DrawMode::None;
 int g_lastX = 0;
 int g_lastY = 0;
@@ -176,6 +194,13 @@ uint64_t ReadLobbyIdFromClipboard() {
     return out;
 }
 
+void ReleaseGdiResources() {
+    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; g_dibBits = nullptr; }
+    if (g_memDc) { DeleteDC(g_memDc); g_memDc = nullptr; }
+    g_texW = 0;
+    g_texH = 0;
+}
+
 void ReleaseSurfaceResources() {
     if (g_stateBlock && g_stateBlockDev) {
         g_stateBlockDev->DeleteStateBlock(g_stateBlock);
@@ -183,15 +208,12 @@ void ReleaseSurfaceResources() {
         g_stateBlockDev = nullptr;
     }
     if (g_tex) { g_tex->Release(); g_tex = nullptr; }
-    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; g_dibBits = nullptr; }
-    if (g_memDc) { DeleteDC(g_memDc); g_memDc = nullptr; }
-    g_texW = 0;
-    g_texH = 0;
+    ReleaseGdiResources();
 }
 
-bool EnsureSurfaceResources(IDirect3DDevice8* dev, int w, int h) {
-    if (g_tex && g_memDc && g_dibBits && g_texW == w && g_texH == h) return true;
-    ReleaseSurfaceResources();
+bool EnsureGdiResources(int w, int h) {
+    if (g_memDc && g_dibBits && g_texW == w && g_texH == h) return true;
+    ReleaseGdiResources();
 
     if (!g_fontMenuBtn) {
         // Matches native MainMenu.wnd Russian buttons ("ВЫХОД ИЗ ИГРЫ")
@@ -235,11 +257,20 @@ bool EnsureSurfaceResources(IDirect3DDevice8* dev, int w, int h) {
 
     g_dib = CreateDIBSection(g_memDc, &bmi, DIB_RGB_COLORS, reinterpret_cast<void**>(&g_dibBits), nullptr, 0);
     if (!g_dib || !g_dibBits) {
-        ReleaseSurfaceResources();
+        ReleaseGdiResources();
         return false;
     }
     SelectObject(g_memDc, g_dib);
     SetBkMode(g_memDc, TRANSPARENT);
+    g_texW = w;
+    g_texH = h;
+    return true;
+}
+
+bool EnsureSurfaceResources(IDirect3DDevice8* dev, int w, int h) {
+    if (g_tex && g_memDc && g_dibBits && g_texW == w && g_texH == h) return true;
+    if (g_tex) { g_tex->Release(); g_tex = nullptr; }
+    if (!EnsureGdiResources(w, h)) return false;
 
     HRESULT hr = dev->CreateTexture(static_cast<UINT>(w), static_cast<UINT>(h), 1, 0,
                                     D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &g_tex);
@@ -247,8 +278,6 @@ bool EnsureSurfaceResources(IDirect3DDevice8* dev, int w, int h) {
         ReleaseSurfaceResources();
         return false;
     }
-    g_texW = w;
-    g_texH = h;
     return true;
 }
 
@@ -526,8 +555,7 @@ const wchar_t* PresetNameRu(CoopAiPreset p) {
     }
 }
 
-void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
-    if (!EnsureSurfaceResources(dev, w, h)) return;
+void RenderToDib(DrawMode mode, int w, int h) {
     g_clickRectCount = 0;
 
     if (mode == DrawMode::MainMenuButton) {
@@ -734,6 +762,13 @@ void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
     }
 
     GdiFlush();
+    g_dirty = false;
+    g_lastRedrawTick = GetTickCount();
+}
+
+void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
+    if (!EnsureSurfaceResources(dev, w, h)) return;
+    RenderToDib(mode, w, h);
     D3DLOCKED_RECT lr{};
     if (SUCCEEDED(g_tex->LockRect(0, &lr, nullptr, 0))) {
         uint8_t alpha = (mode == DrawMode::CoopHub) ? 242 : (mode == DrawMode::MainMenuButton ? 205 : 228);
@@ -747,12 +782,16 @@ void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
         }
         g_tex->UnlockRect(0);
     }
-    g_dirty = false;
-    g_lastRedrawTick = GetTickCount();
 }
 
-void HandleInput(DrawMode mode, int x, int y) {
-    if (g_coopConfig.headlessInput) return;
+void HandleHotkeys(bool foregroundActive) {
+    if (g_coopConfig.headlessInput || !foregroundActive) {
+        g_prevF9 = false;
+        g_prevF10 = false;
+        g_prevF5 = false;
+        g_prevEsc = false;
+        return;
+    }
 
     auto keyDown = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     bool ctrl = keyDown(VK_CONTROL);
@@ -760,7 +799,6 @@ void HandleInput(DrawMode mode, int x, int y) {
     bool f10 = keyDown(VK_F10);
     bool f5 = keyDown(VK_F5);
     bool esc = keyDown(VK_ESCAPE);
-    bool lbtn = keyDown(VK_LBUTTON);
 
     if (f10 && !g_prevF10 && !g_hubOpen) {
         g_badgeHidden = !g_badgeHidden;
@@ -783,6 +821,18 @@ void HandleInput(DrawMode mode, int x, int y) {
         g_hubOpen = false;
         g_dirty = true;
     }
+
+    g_prevF9 = f9;
+    g_prevF10 = f10;
+    g_prevF5 = f5;
+    g_prevEsc = esc;
+}
+
+void HandleInput(DrawMode mode, int x, int y) {
+    if (g_coopConfig.headlessInput) return;
+
+    HandleHotkeys(true);
+    bool lbtn = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
 
     int newHover = 0;
     if ((mode == DrawMode::CoopHub || mode == DrawMode::MainMenuButton || mode == DrawMode::LaunchingBanner) && g_cachedHwnd) {
@@ -807,11 +857,252 @@ void HandleInput(DrawMode mode, int x, int y) {
         g_dirty = true;
     }
 
-    g_prevF9 = f9;
-    g_prevF10 = f10;
-    g_prevF5 = f5;
-    g_prevEsc = esc;
     g_prevLBtn = lbtn;
+}
+
+int HitTestClickRects(int lx, int ly) {
+    for (int i = 0; i < g_clickRectCount; ++i) {
+        if (lx >= g_clickRects[i].x0 && lx <= g_clickRects[i].x1 &&
+            ly >= g_clickRects[i].y0 && ly <= g_clickRects[i].y1) {
+            return g_clickRects[i].actionId;
+        }
+    }
+    return 0;
+}
+
+LRESULT CALLBACK LayeredOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_SETCURSOR:
+            SetCursor(LoadCursorA(nullptr, IDC_ARROW));
+            return TRUE;
+        case WM_MOUSEMOVE: {
+            if (!g_trackingMouseLeave) {
+                TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&tme);
+                g_trackingMouseLeave = true;
+            }
+            int lx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+            int ly = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+            int nh = HitTestClickRects(lx, ly);
+            if (nh != g_hoverAction) {
+                g_hoverAction = nh;
+                g_dirty = true;
+            }
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            g_trackingMouseLeave = false;
+            if (g_hoverAction != 0) {
+                g_hoverAction = 0;
+                g_dirty = true;
+            }
+            return 0;
+        case WM_LBUTTONDOWN: {
+            int lx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+            int ly = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+            int action = HitTestClickRects(lx, ly);
+            if (action != 0) {
+                ExecuteAction(action);
+            }
+            return 0;
+        }
+        case WM_LBUTTONUP:
+            return 0;
+        default:
+            break;
+    }
+    return DefWindowProcW(hwnd, msg, wParam, lParam);
+}
+
+bool EnsureOverlayWindow(HWND gameHwnd) {
+    if (g_overlayHwnd && IsWindow(g_overlayHwnd)) return true;
+
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+    static const wchar_t kClassName[] = L"GeneralsCoopOverlayWnd";
+    if (!g_overlayClassRegistered) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = LayeredOverlayWndProc;
+        wc.hInstance = hInst;
+        wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+        wc.lpszClassName = kClassName;
+        RegisterClassExW(&wc);
+        g_overlayClassRegistered = true;
+    }
+
+    g_overlayHwnd = CreateWindowExW(
+        WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kClassName, L"", WS_POPUP,
+        0, 0, 1, 1,
+        gameHwnd, nullptr, hInst, nullptr);
+    g_winPlacedW = 0;
+    g_winPlacedH = 0;
+    g_winClickThrough = false;
+    return g_overlayHwnd != nullptr;
+}
+
+void HideWin32Overlay() {
+    if (g_overlayHwnd && IsWindowVisible(g_overlayHwnd)) {
+        ShowWindow(g_overlayHwnd, SW_HIDE);
+    }
+}
+
+void CoopOverlay_TickWin32(HWND gameHwnd) {
+    if (!gameHwnd || !IsWindow(gameHwnd)) {
+        HideWin32Overlay();
+        return;
+    }
+    g_cachedHwnd = gameHwnd;
+
+    if (CoopLauncher_IsBriefingPlaying() || !IsWindowVisible(gameHwnd) || IsIconic(gameHwnd)) {
+        g_curMode = DrawMode::None;
+        HideWin32Overlay();
+        return;
+    }
+
+    HWND fg = GetForegroundWindow();
+    bool gameActive = (fg == nullptr || fg == gameHwnd || (g_overlayHwnd && fg == g_overlayHwnd) || IsChild(gameHwnd, fg));
+    if (!gameActive) {
+        HandleHotkeys(false);
+        HideWin32Overlay();
+        return;
+    }
+
+    static int forceOverlay = -1;
+    if (forceOverlay < 0) {
+        const char* e = std::getenv("GENERALS_COOP_FORCE_OVERLAY");
+        forceOverlay = (e && e[0] == '1') ? 1 : 0;
+        if (forceOverlay == 1) {
+            g_hubOpen = true;
+            g_dirty = true;
+        }
+    }
+
+    RECT cr{};
+    if (!GetClientRect(gameHwnd, &cr)) {
+        HideWin32Overlay();
+        return;
+    }
+    int vpW = cr.right - cr.left;
+    int vpH = cr.bottom - cr.top;
+    if (vpW < 320 || vpH < 240) {
+        HideWin32Overlay();
+        return;
+    }
+
+    DrawMode mode = DrawMode::None;
+    int x = 0, y = 0, w = 0, h = 0;
+    int ex = 0, ey = 0, ew = 0, eh = 0;
+
+    auto computeLayout = [&]() {
+        if (CoopLauncher_IsLaunching()) {
+            mode = DrawMode::LaunchingBanner;
+            w = kLaunchW; h = kLaunchH;
+            x = (vpW - w) / 2;
+            y = (vpH - h) / 2;
+        } else if (g_hubOpen) {
+            mode = DrawMode::CoopHub;
+            w = kHubW; h = kHubH;
+            x = (vpW - w) / 2;
+            y = (vpH - h) / 2;
+        } else if (CoopLauncher_GetMainMenuExitRect(ex, ey, ew, eh)) {
+            mode = DrawMode::MainMenuButton;
+            w = ew;
+            h = eh;
+            x = ex;
+            y = ey + eh + 5;
+        } else if (!g_badgeHidden) {
+            mode = DrawMode::CompactBadge;
+            w = kBadgeW; h = kBadgeH;
+            x = 10; y = 6;
+        } else {
+            mode = DrawMode::None;
+        }
+    };
+
+    computeLayout();
+    HandleHotkeys(true);
+    computeLayout();
+
+    if (mode != g_curMode) {
+        g_curMode = mode;
+        g_dirty = true;
+    }
+    g_lastX = x; g_lastY = y; g_lastW = w; g_lastH = h;
+    if (mode == DrawMode::None) {
+        HideWin32Overlay();
+        return;
+    }
+
+    if (!EnsureOverlayWindow(gameHwnd)) return;
+
+    bool wantClickThrough = (mode == DrawMode::CompactBadge);
+    if (wantClickThrough != g_winClickThrough) {
+        LONG exStyle = GetWindowLongW(g_overlayHwnd, GWL_EXSTYLE);
+        if (wantClickThrough) exStyle |= WS_EX_TRANSPARENT;
+        else exStyle &= ~WS_EX_TRANSPARENT;
+        SetWindowLongW(g_overlayHwnd, GWL_EXSTYLE, exStyle);
+        g_winClickThrough = wantClickThrough;
+    }
+
+    POINT scr{x, y};
+    ClientToScreen(gameHwnd, &scr);
+
+    bool gameTopmost = (GetWindowLongA(gameHwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    DWORD now = GetTickCount();
+    bool needRedraw = g_dirty || !g_memDc || !g_dibBits || g_texW != w || g_texH != h ||
+                      !IsWindowVisible(g_overlayHwnd) || (now - g_lastRedrawTick >= 220);
+
+    if (needRedraw && EnsureGdiResources(w, h)) {
+        RenderToDib(mode, w, h);
+        BYTE alpha = (mode == DrawMode::CoopHub) ? 242 : (mode == DrawMode::MainMenuButton ? 210 : (mode == DrawMode::CompactBadge ? 216 : 230));
+        SIZE wndSz{w, h};
+        POINT srcPt{0, 0};
+        BLENDFUNCTION bf{AC_SRC_OVER, 0, alpha, 0};
+        UpdateLayeredWindow(g_overlayHwnd, nullptr, &scr, &wndSz, g_memDc, &srcPt, 0, &bf, ULW_ALPHA);
+        static bool firstWinDrawLogged = false;
+        if (!firstWinDrawLogged) {
+            firstWinDrawLogged = true;
+            CoopLog("OverlayHooks: Win32 layered overlay painted mode=%d pos=(%ld,%ld) size=%dx%d",
+                    static_cast<int>(mode), scr.x, scr.y, w, h);
+        }
+    }
+
+    if (!IsWindowVisible(g_overlayHwnd) || scr.x != g_winPlacedX || scr.y != g_winPlacedY ||
+        w != g_winPlacedW || h != g_winPlacedH || gameTopmost != g_winPlacedTopmost) {
+        SetWindowPos(g_overlayHwnd, gameTopmost ? HWND_TOPMOST : HWND_TOP,
+                     scr.x, scr.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        g_winPlacedX = scr.x;
+        g_winPlacedY = scr.y;
+        g_winPlacedW = w;
+        g_winPlacedH = h;
+        g_winPlacedTopmost = gameTopmost;
+    }
+}
+
+void __fastcall Hook_GameEngine_Update_Overlay(void* self, void* /*edx*/) {
+    static bool firstTickLogged = false;
+    if (!firstTickLogged) {
+        firstTickLogged = true;
+        CoopLog("OverlayHooks: first GameEngine::update tick! self=%p headless=%d",
+                self, g_coopConfig.headlessInput ? 1 : 0);
+    }
+    g_origGameEngineUpdate(self);
+    if (g_coopConfig.headlessInput || g_coopConfig.dumpScreenshots) return;
+
+    static bool steamTried = false;
+    HWND gameHwnd = *reinterpret_cast<HWND*>(gen108::kPtr_ApplicationHWnd);
+    if (!steamTried && gameHwnd) {
+        steamTried = true;
+        if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && !SteamNet_IsActive()) {
+            InitSteamCoop();
+        }
+    }
+    CoopCampaign_PumpSideband();
+    CoopLauncher_Tick(gameHwnd);
+    CoopOverlay_TickWin32(gameHwnd);
 }
 
 LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -996,6 +1287,12 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
 }
 
 bool InstallOverlayHooks() {
-    CoopLog("OverlayHooks: initialized (authentic C&C Generals Main Menu CO-OP button + Hub)");
+    if (MH_CreateHook(reinterpret_cast<LPVOID>(gen108::kFn_GameEngine_Update),
+                      reinterpret_cast<LPVOID>(Hook_GameEngine_Update_Overlay),
+                      reinterpret_cast<LPVOID*>(&g_origGameEngineUpdate)) != MH_OK) {
+        CoopLog("OverlayHooks: ERROR hooking GameEngine::update (0x%08X)", gen108::kFn_GameEngine_Update);
+        return false;
+    }
+    CoopLog("OverlayHooks: initialized (D3D8-free Win32 layered overlay + authentic Main Menu CO-OP button)");
     return true;
 }

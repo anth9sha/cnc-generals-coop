@@ -462,8 +462,10 @@ bool InstallTestHarnessHooks() {
                          reinterpret_cast<LPVOID*>(&g_origGetForegroundWindow));
         CoopLog("TestHarness: headless background input hooks installed");
     }
-    if (GetModuleHandleA("d3d8.dll") != nullptr) {
-        // Patch IAT directly at 0x00896618 so we catch Generals.exe even if GenTool wraps d3d8.dll
+    // Only hook Direct3DCreate8 in automated headless/screenshot QA tests (DXVK).
+    // In live play (especially with GenTool 7.6 d3d8.dll), we NEVER touch d3d8.dll or IDirect3DDevice8;
+    // the overlay runs as a clean D3D8-free Win32 layered window with zero black-screen or Alt+Tab risk.
+    if ((g_coopConfig.headlessInput || g_coopConfig.dumpScreenshots) && GetModuleHandleA("d3d8.dll") != nullptr) {
         void** iatSlot = reinterpret_cast<void**>(gen108::kIAT_Direct3DCreate8);
         if (iatSlot && *iatSlot) {
             DWORD oldProt = 0;
