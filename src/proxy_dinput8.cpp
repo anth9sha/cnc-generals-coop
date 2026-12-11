@@ -18,8 +18,6 @@ bool InstallCoopCoreHooks();
 bool InstallAiScalingHooks();
 bool InstallCampaignFlowHooks();
 bool InstallOverlayHooks();
-bool InstallQolHooks();
-void ShutdownQolHooks();
 
 static HMODULE g_realDInput8 = nullptr;
 
@@ -113,7 +111,6 @@ static void InitializeCoopMod() {
     InstallAiScalingHooks();
     InstallCampaignFlowHooks();
     InstallOverlayHooks();
-    InstallQolHooks();
 
     if (MH_EnableHook(MH_ALL_HOOKS) != MH_OK) {
         CoopLog("ERROR: MH_EnableHook(MH_ALL_HOOKS) failed");
@@ -155,7 +152,6 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved) {
         LoadSystemDInput8();
         InitializeCoopMod();
     } else if (fdwReason == DLL_PROCESS_DETACH) {
-        ShutdownQolHooks();
         ShutdownSteamCoop();
         MH_Uninitialize();
     }

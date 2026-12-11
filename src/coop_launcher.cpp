@@ -800,8 +800,3 @@ void CoopLauncher_Tick(HWND hwnd) {
             break;
     }
 }
-
-bool CoopLauncher_IsTacticalHudVisible() {
-    void* btn = FindGameWindowByName("ControlBar.wnd:ButtonOptions");
-    return btn != nullptr && IsGameWindowVisible(btn);
-}

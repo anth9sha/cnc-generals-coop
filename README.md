@@ -11,7 +11,7 @@
 
 ## Быстрая установка для друзей (30 секунд, без консоли и Python)
 
-1. Перейдите в раздел **[Releases](https://github.com/anth9sha/cnc-generals-coop/releases)** и скачайте архив **`GeneralsCoop-v1.1.zip`**.
+1. Перейдите в раздел **[Releases](https://github.com/anth9sha/cnc-generals-coop/releases)** и скачайте архив **`GeneralsCoop-v1.0.zip`**.
 2. Распакуйте **все файлы** из архива прямо в папку с игрой (туда, где лежит `Generals.exe`, например `C:\Games\Command and Conquer Generals\`).
    - Оригинальные файлы игры (`Generals.exe`, GenTool `d3d8.dll`, сохранения) **не перезаписываются**.
 3. Запустите `Generals.exe` — в главном меню под «ВЫХОД ИЗ ИГРЫ» появится кнопка **«КООП КАМПАНИЯ»**.
@@ -66,19 +66,16 @@
   - `Ctrl + F5` (Хост) — сохранить кооп-партию (`coop_sync.sav`).
   - `Ctrl + F9` (Хост) — переслать сохранение всем игрокам и синхронно загрузить без разрыва сети.
   - В меню **«КООП КАМПАНИЯ»** кнопка **«ПРОДОЛЖИТЬ (СЕЙВ)»** автоматически загрузит последнее сохранение сразу после входа в миссию.
-- `F9` — открыть меню кооператива во время матча; `F10` — скрыть/показать компактный бейдж с текущим FPS.
-- **Плавные 60 FPS и прокрутка камеры (встроено по умолчанию):**
-  - Рендер работает в **60 FPS** (снимает встроенный лок 25–30 FPS даже поверх GenTool/GenPatcher), при этом симуляция остаётся ровно **30 Гц (нормальная скорость 1.0x, без ускорения x2 и без рассинхрона CRC)**. В шапке окна «КООП КАМПАНИЯ» есть переключатель **`60 FPS / 30 FPS`**.
-  - **Камера по зажатию ПКМ или колёсика мыши (СКМ):** работает даже при включённом `UseAlternateMouse = yes`! Короткий клик ПКМ по-прежнему отдаёт приказы юнитам без сбоев, короткий клик СКМ сбрасывает камеру, а `Alt + СКМ` вращает камеру.
+- `F9` — открыть меню кооператива во время матча; `F10` — скрыть/показать компактный бейдж.
 
 ---
 
 ## Quick English Summary
 
 Drop-in 2–4 player Archon Campaign Co-op mod for **Command & Conquer: Generals v1.08** (all 22 official missions).
-1. Download **`GeneralsCoop-v1.1.zip`** from **[Releases](https://github.com/anth9sha/cnc-generals-coop/releases)** and extract into your `Generals.exe` folder.
+1. Download **`GeneralsCoop-v1.0.zip`** from **[Releases](https://github.com/anth9sha/cnc-generals-coop/releases)** and extract into your `Generals.exe` folder.
 2. Launch `Generals.exe` and click **«КООП КАМПАНИЯ»** right below Exit in the Main Menu.
-3. Play via **Steam Spacewar (AppID 480)** (zero port-forwarding) or **LAN / Radmin VPN** with 1-click seamless match launch, `.bik` mission briefings, true **60 FPS rendering at normal 30Hz logic speed**, smooth **RMB & MMB camera drag panning** (even with `UseAlternateMouse=yes`), synchronized co-op Save/Load (`Ctrl+F5` / `Ctrl+F9`), and deterministic 5-axis enemy AI scaling with automatic 2–4 player adaptation.
+3. Play via **Steam Spacewar (AppID 480)** (zero port-forwarding) or **LAN / Radmin VPN** with 1-click seamless match launch, `.bik` mission briefings, synchronized co-op Save/Load (`Ctrl+F5` / `Ctrl+F9`), and deterministic 5-axis enemy AI scaling with automatic 2–4 player adaptation.
 
 ---
 
@@ -97,5 +94,4 @@ pytest -v -s tests/
 ```
 - `tests/test_boot_all_missions.py` — загрузка всех 22 миссий кампании Generals.
 - `tests/test_coop_hub_launch.py` — бесшовный 1-кликовый запуск из Co-op Hub (LAN авто-поиск, авто-синк Хост->Гость, боевой бонус `+20%`, CRC-синхронизация).
-- `tests/test_qol_fps_and_camera.py` — замер реальных `Present()` 60 FPS, нормальной скорости симуляции 30 Гц (`glFrame/s`) и движения камеры по зажатию ПКМ (при `UseAlternateMouse=yes`) и СКМ.
 - `tests/test_multiplayer_coop.py` — 4-клиентный кооп с изолированными группами `0–9`, детерминизм ИИ, негативный тест рассинхрона CRC, 4 МБ Save/Load + пост-лоад CRC и переход `NextMission`.
