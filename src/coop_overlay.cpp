@@ -99,6 +99,8 @@ DWORD g_toastUntil = 0;
 IDirect3DTexture8* g_tex = nullptr;
 int g_texW = 0;
 int g_texH = 0;
+DWORD g_stateBlock = 0;
+IDirect3DDevice8* g_stateBlockDev = nullptr;
 HDC g_memDc = nullptr;
 HBITMAP g_dib = nullptr;
 uint32_t* g_dibBits = nullptr;
@@ -175,6 +177,11 @@ uint64_t ReadLobbyIdFromClipboard() {
 }
 
 void ReleaseSurfaceResources() {
+    if (g_stateBlock && g_stateBlockDev) {
+        g_stateBlockDev->DeleteStateBlock(g_stateBlock);
+        g_stateBlock = 0;
+        g_stateBlockDev = nullptr;
+    }
     if (g_tex) { g_tex->Release(); g_tex = nullptr; }
     if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; g_dibBits = nullptr; }
     if (g_memDc) { DeleteDC(g_memDc); g_memDc = nullptr; }
@@ -831,6 +838,7 @@ void CoopOverlay_OnDeviceReset() {
 
 void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     if (!dev) return;
+    if (dev->TestCooperativeLevel() != D3D_OK) return;
 
     if (CoopLauncher_IsBriefingPlaying()) {
         g_curMode = DrawMode::None;
@@ -908,28 +916,44 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     }
     if (!g_tex) return;
 
-    DWORD sZEnable = 0, sLighting = 0, sAlpha = 0, sSrcBlend = 0, sDstBlend = 0, sCull = 0, sFvf = 0;
-    DWORD sColorOp = 0, sColorArg1 = 0, sAlphaOp = 0, sAlphaArg1 = 0, sMinF = 0, sMagF = 0;
+    // Capture FULL D3D8 device state + explicitly save StreamSource(0), Indices, PixelShader & VertexShader.
+    // Critical on native Windows d3d8.dll: DrawPrimitiveUP resets StreamSource(0) to NULL, which otherwise
+    // desyncs Generals' DX8Wrapper state cache and causes a black screen after the first overlay draw!
+    if (g_stateBlock == 0 || g_stateBlockDev != dev) {
+        if (g_stateBlock && g_stateBlockDev) {
+            g_stateBlockDev->DeleteStateBlock(g_stateBlock);
+            g_stateBlock = 0;
+        }
+        if (SUCCEEDED(dev->CreateStateBlock(D3DSBT_ALL, &g_stateBlock))) {
+            g_stateBlockDev = dev;
+        }
+    }
+    if (g_stateBlock != 0) {
+        dev->CaptureStateBlock(g_stateBlock);
+    }
+
+    IDirect3DVertexBuffer8* prevVB = nullptr;
+    UINT prevStride = 0;
+    IDirect3DIndexBuffer8* prevIB = nullptr;
+    UINT prevBaseVtx = 0;
+    DWORD prevPS = 0;
+    DWORD prevVS = 0;
     IDirect3DBaseTexture8* prevTex = nullptr;
-    dev->GetRenderState(D3DRS_ZENABLE, &sZEnable);
-    dev->GetRenderState(D3DRS_LIGHTING, &sLighting);
-    dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &sAlpha);
-    dev->GetRenderState(D3DRS_SRCBLEND, &sSrcBlend);
-    dev->GetRenderState(D3DRS_DESTBLEND, &sDstBlend);
-    dev->GetRenderState(D3DRS_CULLMODE, &sCull);
-    dev->GetVertexShader(&sFvf);
+    dev->GetStreamSource(0, &prevVB, &prevStride);
+    dev->GetIndices(&prevIB, &prevBaseVtx);
+    dev->GetPixelShader(&prevPS);
+    dev->GetVertexShader(&prevVS);
     dev->GetTexture(0, &prevTex);
-    dev->GetTextureStageState(0, D3DTSS_COLOROP, &sColorOp);
-    dev->GetTextureStageState(0, D3DTSS_COLORARG1, &sColorArg1);
-    dev->GetTextureStageState(0, D3DTSS_ALPHAOP, &sAlphaOp);
-    dev->GetTextureStageState(0, D3DTSS_ALPHAARG1, &sAlphaArg1);
-    dev->GetTextureStageState(0, D3DTSS_MINFILTER, &sMinF);
-    dev->GetTextureStageState(0, D3DTSS_MAGFILTER, &sMagF);
 
     if (SUCCEEDED(dev->BeginScene())) {
+        dev->SetPixelShader(0);
         dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+        dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
         dev->SetRenderState(D3DRS_LIGHTING, FALSE);
         dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
         dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
         dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
         dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
@@ -941,6 +965,8 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
         dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
         dev->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_POINT);
         dev->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+        dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
 
         float x0 = static_cast<float>(x) - 0.5f;
         float y0 = static_cast<float>(y) - 0.5f;
@@ -956,21 +982,17 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
         dev->EndScene();
     }
 
+    if (g_stateBlock != 0) {
+        dev->ApplyStateBlock(g_stateBlock);
+    }
     dev->SetTexture(0, prevTex);
     if (prevTex) prevTex->Release();
-    dev->SetVertexShader(sFvf);
-    dev->SetRenderState(D3DRS_ZENABLE, sZEnable);
-    dev->SetRenderState(D3DRS_LIGHTING, sLighting);
-    dev->SetRenderState(D3DRS_ALPHABLENDENABLE, sAlpha);
-    dev->SetRenderState(D3DRS_SRCBLEND, sSrcBlend);
-    dev->SetRenderState(D3DRS_DESTBLEND, sDstBlend);
-    dev->SetRenderState(D3DRS_CULLMODE, sCull);
-    dev->SetTextureStageState(0, D3DTSS_COLOROP, sColorOp);
-    dev->SetTextureStageState(0, D3DTSS_COLORARG1, sColorArg1);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAOP, sAlphaOp);
-    dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, sAlphaArg1);
-    dev->SetTextureStageState(0, D3DTSS_MINFILTER, sMinF);
-    dev->SetTextureStageState(0, D3DTSS_MAGFILTER, sMagF);
+    dev->SetStreamSource(0, prevVB, prevStride);
+    if (prevVB) prevVB->Release();
+    dev->SetIndices(prevIB, prevBaseVtx);
+    if (prevIB) prevIB->Release();
+    dev->SetVertexShader(prevVS);
+    dev->SetPixelShader(prevPS);
 }
 
 bool InstallOverlayHooks() {
