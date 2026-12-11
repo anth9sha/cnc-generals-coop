@@ -1,0 +1,17 @@
+# Local tools, test installs, backups, dumps, and private state
+local/
+backup/
+testinstall/
+build/
+dist/
+*.log
+*.dmp
+*.sav
+*.big
+*.bik
+*.exe
+*.dll
+!tools/*.py
+__pycache__/
+.pytest_cache/
+*.pyc
