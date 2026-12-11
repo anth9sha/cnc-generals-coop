@@ -43,8 +43,10 @@ struct QuadVertex {
 constexpr DWORD kQuadFvf = D3DFVF_XYZRHW | D3DFVF_TEX1;
 
 bool g_overlayOpen = false;
+bool g_badgeHidden = false;
 int g_selectedRow = 2; // default to Mission row
 bool g_prevF9 = false;
+bool g_prevF10 = false;
 bool g_prevF5 = false;
 bool g_prevUp = false;
 bool g_prevDown = false;
@@ -52,6 +54,12 @@ bool g_prevLeft = false;
 bool g_prevRight = false;
 bool g_prevEnter = false;
 bool g_prevLBtn = false;
+
+WNDPROC g_origWndProc = nullptr;
+int g_lastPanelX = 0;
+int g_lastPanelY = 0;
+int g_lastPanelW = 0;
+int g_lastPanelH = 0;
 
 std::string g_toastMsg;
 DWORD g_toastUntil = 0;
@@ -482,8 +490,13 @@ void HandleOverlayInput(int panelX, int panelY) {
     auto keyDown = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     bool ctrl = keyDown(VK_CONTROL);
     bool f9 = keyDown(VK_F9);
+    bool f10 = keyDown(VK_F10);
     bool f5 = keyDown(VK_F5);
 
+    if (f10 && !g_prevF10 && !g_overlayOpen) {
+        g_badgeHidden = !g_badgeHidden;
+        g_dirty = true;
+    }
     if (f5 && !g_prevF5 && ctrl) {
         CoopSaveLoad_RequestSave();
         SetToast("Quick-Saving Co-op...");
@@ -498,6 +511,7 @@ void HandleOverlayInput(int panelX, int panelY) {
         }
     }
     g_prevF9 = f9;
+    g_prevF10 = f10;
     g_prevF5 = f5;
 
     if (!g_overlayOpen) {
@@ -553,6 +567,20 @@ void HandleOverlayInput(int panelX, int panelY) {
     g_prevLBtn = lbtn;
 }
 
+LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (g_overlayOpen &&
+        (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_LBUTTONDBLCLK ||
+         msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP)) {
+        int mx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
+        int my = static_cast<int>(static_cast<short>(HIWORD(lParam)));
+        if (mx >= g_lastPanelX && mx <= g_lastPanelX + g_lastPanelW &&
+            my >= g_lastPanelY && my <= g_lastPanelY + g_lastPanelH) {
+            return 0; // swallow clicks inside the F9 overlay so game UI underneath isn't triggered
+        }
+    }
+    return CallWindowProcA(g_origWndProc, hwnd, msg, wParam, lParam);
+}
+
 } // namespace
 
 void CoopOverlay_OnDeviceReset() {
@@ -575,7 +603,13 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
 
     D3DDEVICE_CREATION_PARAMETERS cp{};
     if (SUCCEEDED(dev->GetCreationParameters(&cp)) && cp.hFocusWindow) {
-        g_cachedHwnd = cp.hFocusWindow;
+        if (g_cachedHwnd != cp.hFocusWindow) {
+            g_cachedHwnd = cp.hFocusWindow;
+            if (!g_coopConfig.headlessInput && !g_origWndProc) {
+                g_origWndProc = reinterpret_cast<WNDPROC>(
+                    SetWindowLongA(g_cachedHwnd, GWL_WNDPROC, reinterpret_cast<LONG>(CoopOverlayWndProc)));
+            }
+        }
     }
 
     D3DVIEWPORT8 vp{};
@@ -583,16 +617,22 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
 
     int w = g_overlayOpen ? kPanelW : kBadgeW;
     int h = g_overlayOpen ? kPanelH : kBadgeH;
-    int x = g_overlayOpen ? (static_cast<int>(vp.Width) - w) / 2 : (static_cast<int>(vp.Width) - w - 10);
-    int y = g_overlayOpen ? (static_cast<int>(vp.Height) - h) / 2 : 10;
+    int x = g_overlayOpen ? (static_cast<int>(vp.Width) - w) / 2 : 10;
+    int y = g_overlayOpen ? (static_cast<int>(vp.Height) - h) / 2 : 6;
 
     HandleOverlayInput(x, y);
+
+    if (!g_overlayOpen && g_badgeHidden) return;
 
     // Recompute geometry in case F9 toggled state
     w = g_overlayOpen ? kPanelW : kBadgeW;
     h = g_overlayOpen ? kPanelH : kBadgeH;
-    x = g_overlayOpen ? (static_cast<int>(vp.Width) - w) / 2 : (static_cast<int>(vp.Width) - w - 10);
-    y = g_overlayOpen ? (static_cast<int>(vp.Height) - h) / 2 : 10;
+    x = g_overlayOpen ? (static_cast<int>(vp.Width) - w) / 2 : 10;
+    y = g_overlayOpen ? (static_cast<int>(vp.Height) - h) / 2 : 6;
+    g_lastPanelX = x;
+    g_lastPanelY = y;
+    g_lastPanelW = w;
+    g_lastPanelH = h;
 
     DWORD now = GetTickCount();
     if (g_dirty || !g_tex || g_texW != w || g_texH != h || (now - g_lastRedrawTick >= 250)) {

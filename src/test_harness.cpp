@@ -421,15 +421,17 @@ static LONG CALLBACK CoopVehHandler(PEXCEPTION_POINTERS ep) {
 
 bool InstallTestHarnessHooks() {
     AddVectoredExceptionHandler(1, CoopVehHandler);
-    MH_CreateHook(reinterpret_cast<LPVOID>(0x00788b50),
-                  reinterpret_cast<LPVOID>(Hook_DX8Init),
-                  reinterpret_cast<LPVOID*>(&g_origDX8Init));
-    MH_CreateHook(reinterpret_cast<LPVOID>(0x00789db0),
-                  reinterpret_cast<LPVOID>(Hook_DX8SetRenderDevice),
-                  reinterpret_cast<LPVOID*>(&g_origDX8SetRenderDevice));
-    MH_CreateHook(reinterpret_cast<LPVOID>(0x00402180),
-                  reinterpret_cast<LPVOID>(Hook_FatalPrompt),
-                  reinterpret_cast<LPVOID*>(&g_origFatalPrompt));
+    if (g_coopConfig.headlessInput || g_coopConfig.dumpScreenshots) {
+        MH_CreateHook(reinterpret_cast<LPVOID>(0x00788b50),
+                      reinterpret_cast<LPVOID>(Hook_DX8Init),
+                      reinterpret_cast<LPVOID*>(&g_origDX8Init));
+        MH_CreateHook(reinterpret_cast<LPVOID>(0x00789db0),
+                      reinterpret_cast<LPVOID>(Hook_DX8SetRenderDevice),
+                      reinterpret_cast<LPVOID*>(&g_origDX8SetRenderDevice));
+        MH_CreateHook(reinterpret_cast<LPVOID>(0x00402180),
+                      reinterpret_cast<LPVOID>(Hook_FatalPrompt),
+                      reinterpret_cast<LPVOID*>(&g_origFatalPrompt));
+    }
     if (std::getenv("GENERALS_COOP_PLAYER_NAME")) {
         MH_CreateHookApi(L"advapi32.dll", "GetUserNameA",
                          reinterpret_cast<LPVOID>(Hook_GetUserNameA),

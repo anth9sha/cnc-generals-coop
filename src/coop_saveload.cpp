@@ -337,7 +337,26 @@ bool PerformSynchronizedLoad(void* gameLogic, uint32_t curFrame) {
     *reinterpret_cast<void**>(0x0096D8AC) = savedGameInfo;
     *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(gameLogic) + gen108::kOff_GameLogic_GameMode) = savedMode;
     uint32_t loadedFrame = *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(gameLogic) + gen108::kOff_GameLogic_Frame);
-    *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(gameLogic) + gen108::kOff_GameLogic_Frame) = savedNetFrame;
+
+    if (loadedFrame > savedNetFrame + 60 && savedNet) {
+        // Cross-session resume (loaded save is far ahead of fresh lobby frame):
+        // keep loadedFrame so saved unit/script timers stay accurate, and re-sync ConnectionManager.
+        void* connMgr = *reinterpret_cast<void**>(reinterpret_cast<uint8_t*>(savedNet) + gen108::kOff_Network_ConnMgr);
+        int runAhead = *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(savedNet) + gen108::kOff_Network_RunAhead);
+        if (runAhead < 2) runAhead = 10;
+        if (connMgr) {
+            using FnDestroyFrames = void(__thiscall*)(void*);
+            using FnZeroFrames = void(__thiscall*)(void*, uint32_t, uint32_t);
+            reinterpret_cast<FnDestroyFrames>(gen108::kFn_ConnMgr_DestroyFrames)(connMgr);
+            reinterpret_cast<FnZeroFrames>(gen108::kFn_ConnMgr_ZeroFrames)(connMgr, loadedFrame, static_cast<uint32_t>(runAhead));
+        }
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(savedNet) + gen108::kOff_Network_LastFrame) = loadedFrame > 0 ? loadedFrame - 1 : 0;
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(savedNet) + gen108::kOff_Network_LastExecFrame) = loadedFrame + static_cast<uint32_t>(runAhead);
+        savedNetFrame = loadedFrame;
+    } else {
+        // In-session quickload: keep live lockstep frame continuous with zero packet disruption
+        *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(gameLogic) + gen108::kOff_GameLogic_Frame) = savedNetFrame;
+    }
 
     g_inCoopLoadGame = false;
     CoopAi_ResetForNewGame();
