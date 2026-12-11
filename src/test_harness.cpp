@@ -15,6 +15,9 @@ void CoopCampaign_PumpSideband();
 void CoopLauncher_Tick(HWND hwnd);
 bool InitSteamCoop();
 bool SteamNet_IsActive();
+bool CoopQol_GetCameraPos(float& x, float& y, float& z);
+bool CoopQol_IsInActiveGameplay();
+void CoopQol_OnPresent();
 
 namespace {
 
@@ -168,6 +171,7 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
     static bool firstPresent = false;
     static int frameIdx = 0;
     frameIdx++;
+    CoopQol_OnPresent();
     if (!firstPresent) {
         firstPresent = true;
         g_firstPresentTick = GetTickCount();
@@ -226,6 +230,61 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
     CoopCampaign_PumpSideband();
     CoopLauncher_Tick(g_gameHwnd);
     CoopOverlay_Draw(dev);
+
+    // Optional automated camera drag-pan verification (when GENERALS_COOP_TEST_CAMERA=1)
+    {
+        static int testCam = -1;
+        static int camStage = 0;
+        static DWORD camStageTick = 0;
+        if (testCam < 0) {
+            const char* e = std::getenv("GENERALS_COOP_TEST_CAMERA");
+            testCam = (e && e[0] == '1') ? 1 : 0;
+        }
+        if (testCam == 1 && g_gameHwnd) {
+            static bool seenShellFrames = false;
+            static bool seenMatchStart = false;
+            void* gl = *reinterpret_cast<void**>(gen108::kPtr_TheGameLogic);
+            uint32_t glFrame = gl ? *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(gl) + gen108::kOff_GameLogic_Frame) : 0;
+            if (glFrame > 50) seenShellFrames = true;
+            if (seenShellFrames && !seenMatchStart && glFrame >= 1 && glFrame <= 20) {
+                seenMatchStart = true;
+            }
+            DWORD now = GetTickCount();
+            if (camStage == 0 && seenMatchStart && CoopQol_IsInActiveGameplay() && glFrame >= 40) {
+                // Force UseAlternateMouse = 1 so we test the exact user configuration!
+                void* gd = *reinterpret_cast<void**>(gen108::kPtr_TheGlobalData);
+                if (gd) *reinterpret_cast<uint8_t*>(reinterpret_cast<uint8_t*>(gd) + gen108::kOff_GlobalData_UseAltMouse) = 1;
+                float cx = 0, cy = 0, cz = 0;
+                CoopQol_GetCameraPos(cx, cy, cz);
+                CoopLog("TestCamera: RMB_START pos=(%.2f, %.2f, %.2f) glFrame=%u", cx, cy, cz, glFrame);
+                PostMessageA(g_gameHwnd, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(400, 300));
+                PostMessageA(g_gameHwnd, WM_MOUSEMOVE, MK_RBUTTON, MAKELPARAM(520, 340));
+                camStage = 1;
+                camStageTick = now;
+            } else if (camStage == 1 && (now - camStageTick) >= 500) {
+                PostMessageA(g_gameHwnd, WM_RBUTTONUP, 0, MAKELPARAM(520, 340));
+                float cx = 0, cy = 0, cz = 0;
+                CoopQol_GetCameraPos(cx, cy, cz);
+                CoopLog("TestCamera: RMB_END pos=(%.2f, %.2f, %.2f)", cx, cy, cz);
+                camStage = 2;
+                camStageTick = now;
+            } else if (camStage == 2 && (now - camStageTick) >= 250) {
+                float cx = 0, cy = 0, cz = 0;
+                CoopQol_GetCameraPos(cx, cy, cz);
+                CoopLog("TestCamera: MMB_START pos=(%.2f, %.2f, %.2f)", cx, cy, cz);
+                PostMessageA(g_gameHwnd, WM_MBUTTONDOWN, MK_MBUTTON, MAKELPARAM(400, 300));
+                PostMessageA(g_gameHwnd, WM_MOUSEMOVE, MK_MBUTTON, MAKELPARAM(280, 260));
+                camStage = 3;
+                camStageTick = now;
+            } else if (camStage == 3 && (now - camStageTick) >= 500) {
+                PostMessageA(g_gameHwnd, WM_MBUTTONUP, 0, MAKELPARAM(280, 260));
+                float cx = 0, cy = 0, cz = 0;
+                CoopQol_GetCameraPos(cx, cy, cz);
+                CoopLog("TestCamera: MMB_END pos=(%.2f, %.2f, %.2f)", cx, cy, cz);
+                camStage = 4;
+            }
+        }
+    }
 
     if (g_coopConfig.dumpScreenshots && !g_coopConfig.screenshotDir.empty()) {
         DWORD now = GetTickCount();

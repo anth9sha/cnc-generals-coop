@@ -46,6 +46,9 @@ bool CoopLauncher_IsLaunching();
 const wchar_t* CoopLauncher_GetLaunchStatusRu();
 void CoopLauncher_CancelLaunch();
 void CoopLauncher_RequestStartMatch(bool autoContinueSave);
+bool CoopQol_HandleWndMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, WNDPROC origWndProc,
+                          bool overlayInteractive, LRESULT& outResult);
+void CoopQol_GetMeasuredFps(float& renderFps, float& logicHz);
 
 namespace {
 
@@ -345,6 +348,11 @@ void ExecuteAction(int actionId) {
         case 100: g_hubOpen = true; g_dirty = true; return;
         case 13:  g_hubOpen = false; g_dirty = true; return;
         case 14:  CoopLauncher_CancelLaunch(); SetToast(L"ЗАПУСК ОТМЕНЁН"); return;
+        case 15:
+            g_coopConfig.targetFps = (g_coopConfig.targetFps >= 60) ? 30 : 60;
+            CoopCampaign_NotifyConfigChanged();
+            SetToast(g_coopConfig.targetFps >= 60 ? L"ПЛАВНОСТЬ: 60 FPS (ЛОГИКА 30 ГЦ)" : L"ПЛАВНОСТЬ: 30 FPS (ОРИГИНАЛ)");
+            break;
 
         case 20:
             g_coopConfig.netMode = CoopNetMode::LanOrRadmin;
@@ -537,8 +545,15 @@ void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
         DrawBorderRect(0, 0, w, h, kColGoldBorder);
         wchar_t line[160];
         int midx = CoopCampaign_GetCurrentMissionIndex();
-        std::swprintf(line, sizeof(line) / sizeof(line[0]), L"[F9] КООП | %ls | %ls",
-                      CoopCampaign_GetMissionLabelRu(midx), PresetNameRu(g_coopConfig.ai.preset));
+        float rFps = 0.0f, lHz = 0.0f;
+        CoopQol_GetMeasuredFps(rFps, lHz);
+        if (rFps > 5.0f) {
+            std::swprintf(line, sizeof(line) / sizeof(line[0]), L"[F9] КООП | %ls | %.0f FPS",
+                          CoopCampaign_GetMissionLabelRu(midx), rFps);
+        } else {
+            std::swprintf(line, sizeof(line) / sizeof(line[0]), L"[F9] КООП | %ls | %ls",
+                          CoopCampaign_GetMissionLabelRu(midx), PresetNameRu(g_coopConfig.ai.preset));
+        }
         DrawLabelW(8, 0, w - 16, h, line, g_fontSmall, kColAmberText);
     } else if (mode == DrawMode::LaunchingBanner) {
         DrawGeneralsFrame(w, h);
@@ -560,7 +575,9 @@ void RenderToTexture(IDirect3DDevice8* dev, DrawMode mode, int w, int h) {
         // Header bar
         FillRectSolid(7, 7, w - 14, 32, RGB(22, 18, 10));
         FillRectSolid(7, 39, w - 14, 1, kColGoldBorder);
-        DrawLabelW(18, 7, w - 120, 32, L"КООПЕРАТИВНАЯ КАМПАНИЯ  (2–4 ИГРОКА)", g_fontTitle, kColGoldBright);
+        DrawLabelW(18, 7, w - 216, 32, L"КООПЕРАТИВНАЯ КАМПАНИЯ  (2–4 ИГРОКА)", g_fontTitle, kColGoldBright);
+        AddBtnW(w - 186, 11, 82, 24, g_coopConfig.targetFps >= 60 ? L"60 FPS" : L"30 FPS", 15,
+                g_coopConfig.targetFps >= 60 ? BtnStyle::Selected : BtnStyle::Normal, g_fontSmall);
         AddBtnW(w - 98, 11, 84, 24, L"ЗАКРЫТЬ", 13, BtnStyle::Normal, g_fontSmall);
 
         // ===== 1. ОТРЯД И СЕТЬ =====
@@ -811,13 +828,18 @@ LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
     bool interactive = (g_curMode == DrawMode::CoopHub || g_curMode == DrawMode::MainMenuButton || g_curMode == DrawMode::LaunchingBanner);
     if (interactive &&
         (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP || msg == WM_LBUTTONDBLCLK ||
-         msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP)) {
+         msg == WM_RBUTTONDOWN || msg == WM_RBUTTONUP ||
+         msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP)) {
         int mx = static_cast<int>(static_cast<short>(LOWORD(lParam)));
         int my = static_cast<int>(static_cast<short>(HIWORD(lParam)));
         if (mx >= g_lastX && mx <= g_lastX + g_lastW &&
             my >= g_lastY && my <= g_lastY + g_lastH) {
             return 0;
         }
+    }
+    LRESULT qolRes = 0;
+    if (CoopQol_HandleWndMsg(hwnd, msg, wParam, lParam, g_origWndProc, interactive, qolRes)) {
+        return qolRes;
     }
     return CallWindowProcA(g_origWndProc, hwnd, msg, wParam, lParam);
 }
@@ -851,7 +873,9 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     if (SUCCEEDED(dev->GetCreationParameters(&cp)) && cp.hFocusWindow) {
         if (g_cachedHwnd != cp.hFocusWindow) {
             g_cachedHwnd = cp.hFocusWindow;
-            if (!g_coopConfig.headlessInput && !g_origWndProc) {
+            const char* testCam = std::getenv("GENERALS_COOP_TEST_CAMERA");
+            bool hookWndProc = !g_coopConfig.headlessInput || (testCam && testCam[0] == '1');
+            if (hookWndProc && !g_origWndProc) {
                 g_origWndProc = reinterpret_cast<WNDPROC>(
                     SetWindowLongA(g_cachedHwnd, GWL_WNDPROC, reinterpret_cast<LONG>(CoopOverlayWndProc)));
             }

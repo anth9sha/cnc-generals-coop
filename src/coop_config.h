@@ -40,6 +40,8 @@ struct CoopConfig {
     CoopNetMode netMode = CoopNetMode::LanOrRadmin;
     int difficulty = 1; // 0=Easy, 1=Normal, 2=Hard (Brutal)
     bool playBriefings = true;
+    int targetFps = 60;          // 60 FPS smooth rendering (with 30Hz logic speed); 30 = vanilla
+    bool cameraDragPan = true;   // Smooth RMB (with AlternateMouse) + MMB drag camera panning
     std::string campaignName = "USA";
     std::string missionName = "Mission01";
     std::string mapPath = "Maps\\USA01\\USA01.map";
