@@ -35,6 +35,8 @@ constexpr uintptr_t kPtr_TheCampaignManager     = 0x0096D38C;
 constexpr uintptr_t kPtr_TheDisplayMovie          = 0x0096B9F0; // Display* (vtbl+0xA0 playMovie, +0xA4 stopMovie, +0xA8 isMoviePlaying)
 constexpr uintptr_t kPtr_TheDisplay               = 0x0096AE80;
 constexpr uintptr_t kPtr_TheShell               = 0x00970560;
+constexpr uintptr_t kPtr_ApplicationHWnd          = 0x00968E28;
+constexpr uintptr_t kPtr_DX8_D3DDevice            = 0x0097C1B4;
 
 // StaticNameKey globals (call kFn_StaticNameKey_Key with ecx = addr)
 constexpr uintptr_t kKey_playerName             = 0x00973630;
@@ -157,6 +159,8 @@ constexpr uintptr_t kFn_ActiveBody_AttemptDamage    = 0x00638A40;
 constexpr uintptr_t kFn_AI_DestroyGroup             = 0x00498DD0;
 constexpr uintptr_t kFn_GameEngine_Update           = 0x0040B5C0;
 constexpr uintptr_t kFn_GameLogic_Update            = 0x00494BE0;
+constexpr uintptr_t kFn_DX8_ResetDevice             = 0x00788FE0;
+constexpr uintptr_t kFn_DX8_EndScene                = 0x0078AA80;
 
 // Vtable byte offsets
 constexpr uintptr_t kVtblOff_View_ScrollBy          = 0x54;

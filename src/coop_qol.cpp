@@ -11,6 +11,8 @@
 
 bool CoopLauncher_IsBriefingPlaying();
 bool CoopLauncher_IsTacticalHudVisible();
+bool InitSteamCoop();
+bool SteamNet_IsActive();
 void CoopQol_TickCameraPan();
 
 namespace {
@@ -34,6 +36,7 @@ LONGLONG g_lastRenderTick = 0;
 LONGLONG g_statsWindowStart = 0;
 int g_renderFramesInWin = 0;
 int g_presentFramesInWin = 0;
+int g_presentFramesTotal = 0;
 int g_logicTicksInWin = 0;
 float g_measuredRenderFps = 0.0f;
 float g_measuredPresentFps = 0.0f;
@@ -213,6 +216,8 @@ void ApplyCameraScrollStep(float dtSec) {
 }
 
 void PaceRenderFrame(LONGLONG now) {
+    // Let D3D8 / GenTool finish initial device setup cleanly before lifting FPS cap
+    if (g_presentFramesTotal < 3) return;
     int targetFps = g_coopConfig.targetFps;
     void* ge = *reinterpret_cast<void**>(gen108::kPtr_TheGameEngine);
     void* gd = *reinterpret_cast<void**>(gen108::kPtr_TheGlobalData);
@@ -257,6 +262,14 @@ void PaceRenderFrame(LONGLONG now) {
 }
 
 void __fastcall Hook_GameEngine_Update(void* thisPtr, void* /*edx*/) {
+    static bool steamBootTried = false;
+    if (!steamBootTried) {
+        steamBootTried = true;
+        if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && !SteamNet_IsActive()) {
+            InitSteamCoop();
+        }
+    }
+
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
 
@@ -316,7 +329,8 @@ void __fastcall Hook_GameLogic_Update(void* thisPtr, void* /*edx*/) {
     if (net == nullptr && g_coopConfig.targetFps > 30 && g_qpcFreq.QuadPart > 0) {
         uint32_t glFrame = *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(thisPtr) + gen108::kOff_GameLogic_Frame);
         // Gate active SP/Skirmish (and shell background map) simulation to exact 30Hz (1.0x normal speed) while rendering at 60 FPS!
-        if (glFrame > 0) {
+        // Leave initial frames 0..4 unthrottled so startup/D3D8 device init finishes cleanly.
+        if (glFrame >= 5) {
             LARGE_INTEGER now{};
             QueryPerformanceCounter(&now);
             LONGLONG logicStep = g_qpcFreq.QuadPart / 30;
@@ -455,6 +469,7 @@ bool CoopQol_HandleWndMsg(
 
 void CoopQol_OnPresent() {
     g_presentFramesInWin++;
+    g_presentFramesTotal++;
 }
 
 void CoopQol_GetMeasuredFps(float& renderFps, float& logicHz) {

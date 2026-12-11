@@ -9,7 +9,7 @@
 #include <cstring>
 #include <vector>
 
-void CoopOverlay_Draw(IDirect3DDevice8* dev);
+void CoopOverlay_Draw(IDirect3DDevice8* dev, bool inActiveScene);
 void CoopOverlay_OnDeviceReset();
 void CoopCampaign_PumpSideband();
 void CoopLauncher_Tick(HWND hwnd);
@@ -28,15 +28,12 @@ BOOL(WINAPI* g_origClipCursor)(const RECT*) = nullptr;
 HWND(WINAPI* g_origGetForegroundWindow)() = nullptr;
 HANDLE(WINAPI* g_origCreateMutexA)(LPSECURITY_ATTRIBUTES, BOOL, LPCSTR) = nullptr;
 
-IDirect3D8*(WINAPI* g_origDirect3DCreate8)(UINT) = nullptr;
-HRESULT(STDMETHODCALLTYPE* g_origCreateDevice)(IDirect3D8*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice8**) = nullptr;
-HRESULT(STDMETHODCALLTYPE* g_origPresent)(IDirect3DDevice8*, const RECT*, const RECT*, HWND, const RGNDATA*) = nullptr;
-HRESULT(STDMETHODCALLTYPE* g_origReset)(IDirect3DDevice8*, D3DPRESENT_PARAMETERS*) = nullptr;
+void(__cdecl* g_origDX8EndScene)(bool) = nullptr;
+bool(__cdecl* g_origDX8ResetDevice)(bool) = nullptr;
 
 HWND g_gameHwnd = nullptr;
 DWORD g_lastShotTick = 0;
 int g_shotSeq = 0;
-bool g_deviceHooked = false;
 
 static void SaveSurfaceAsBmp(IDirect3DDevice8* dev, const char* path) {
     IDirect3DSurface8* back = nullptr;
@@ -166,8 +163,16 @@ static void ParseAutoClicksIfNeeded() {
     CoopLog("TestHarness: parsed %zu auto-actions", g_autoActions.size());
 }
 
-static HRESULT STDMETHODCALLTYPE Hook_Present(
-    IDirect3DDevice8* dev, const RECT* src, const RECT* dst, HWND wndOverride, const RGNDATA* dirty) {
+static void __cdecl Hook_DX8EndScene(bool flipFrame) {
+    IDirect3DDevice8* dev = *reinterpret_cast<IDirect3DDevice8**>(gen108::kPtr_DX8_D3DDevice);
+    if (!g_gameHwnd) {
+        g_gameHwnd = *reinterpret_cast<HWND*>(gen108::kPtr_ApplicationHWnd);
+    }
+    if (!flipFrame || !dev) {
+        g_origDX8EndScene(flipFrame);
+        return;
+    }
+
     static bool firstPresent = false;
     static int frameIdx = 0;
     frameIdx++;
@@ -176,7 +181,7 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
         firstPresent = true;
         g_firstPresentTick = GetTickCount();
         ParseAutoClicksIfNeeded();
-        CoopLog("TestHarness: FIRST Present() called! hwnd=%p", g_gameHwnd);
+        CoopLog("TestHarness: FIRST End_Scene(flip=1) called! hwnd=%p dev=%p", g_gameHwnd, dev);
         if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && !SteamNet_IsActive()) {
             InitSteamCoop();
         }
@@ -229,7 +234,8 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
     }
     CoopCampaign_PumpSideband();
     CoopLauncher_Tick(g_gameHwnd);
-    CoopOverlay_Draw(dev);
+    // Draw overlay directly inside the open D3D8 scene right before EndScene()+Present()
+    CoopOverlay_Draw(dev, true);
 
     // Optional automated camera drag-pan verification (when GENERALS_COOP_TEST_CAMERA=1)
     {
@@ -308,53 +314,12 @@ static HRESULT STDMETHODCALLTYPE Hook_Present(
                     path, frameIdx, sh, shCnt, btnSP, anim, isAnim, dropDown, glMode, glFrame, net);
         }
     }
-    return g_origPresent(dev, src, dst, wndOverride, dirty);
+    g_origDX8EndScene(flipFrame);
 }
 
-static HRESULT STDMETHODCALLTYPE Hook_Reset(IDirect3DDevice8* dev, D3DPRESENT_PARAMETERS* pp) {
+static bool __cdecl Hook_DX8ResetDevice(bool reloadAssets) {
     CoopOverlay_OnDeviceReset();
-    return g_origReset(dev, pp);
-}
-
-static HRESULT STDMETHODCALLTYPE Hook_CreateDevice(
-    IDirect3D8* d3d, UINT adapter, D3DDEVTYPE type, HWND focusWnd, DWORD flags,
-    D3DPRESENT_PARAMETERS* pp, IDirect3DDevice8** outDev) {
-    if (focusWnd && !g_gameHwnd) g_gameHwnd = focusWnd;
-    HRESULT hr = g_origCreateDevice(d3d, adapter, type, focusWnd, flags, pp, outDev);
-    if (SUCCEEDED(hr) && outDev && *outDev && !g_deviceHooked) {
-        void** vtbl = *reinterpret_cast<void***>(*outDev);
-        // Patch IDirect3DDevice8 vtable slots directly (safe even on tiny COM thunks like DXVK)
-        DWORD oldProt = 0;
-        if (VirtualProtect(&vtbl[14], sizeof(void*) * 2, PAGE_READWRITE, &oldProt)) {
-            g_origReset = reinterpret_cast<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice8*, D3DPRESENT_PARAMETERS*)>(vtbl[14]);
-            g_origPresent = reinterpret_cast<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice8*, const RECT*, const RECT*, HWND, const RGNDATA*)>(vtbl[15]);
-            vtbl[14] = reinterpret_cast<void*>(Hook_Reset);
-            vtbl[15] = reinterpret_cast<void*>(Hook_Present);
-            VirtualProtect(&vtbl[14], sizeof(void*) * 2, oldProt, &oldProt);
-            g_deviceHooked = true;
-            CoopLog("TestHarness: Patched IDirect3DDevice8 vtable Reset/Present (vtbl=%p origPresent=%p)", vtbl, g_origPresent);
-        } else {
-            CoopLog("TestHarness: VirtualProtect failed on device vtbl=%p err=%lu", vtbl, GetLastError());
-        }
-    }
-    return hr;
-}
-
-static IDirect3D8* WINAPI Hook_Direct3DCreate8(UINT sdkVersion) {
-    IDirect3D8* d3d = g_origDirect3DCreate8(sdkVersion);
-    if (d3d) {
-        static bool d3dHooked = false;
-        if (!d3dHooked) {
-            void** vtbl = *reinterpret_cast<void***>(d3d);
-            // IDirect3D8::CreateDevice = vtable index 15
-            if (MH_CreateHook(vtbl[15], reinterpret_cast<LPVOID>(Hook_CreateDevice), reinterpret_cast<LPVOID*>(&g_origCreateDevice)) == MH_OK) {
-                MH_EnableHook(vtbl[15]);
-            }
-            d3dHooked = true;
-            CoopLog("TestHarness: Hooked IDirect3D8::CreateDevice (vtbl=%p)", vtbl);
-        }
-    }
-    return d3d;
+    return g_origDX8ResetDevice(reloadAssets);
 }
 
 static BOOL WINAPI Hook_SHGetSpecialFolderPathA(HWND hwnd, LPSTR pszPath, int csidl, BOOL fCreate) {
@@ -520,17 +485,16 @@ bool InstallTestHarnessHooks() {
                          reinterpret_cast<LPVOID*>(&g_origGetForegroundWindow));
         CoopLog("TestHarness: headless background input hooks installed");
     }
-    if (GetModuleHandleA("d3d8.dll") != nullptr) {
-        // Patch IAT directly at 0x00896618 so we catch Generals.exe even if GenTool wraps d3d8.dll
-        void** iatSlot = reinterpret_cast<void**>(gen108::kIAT_Direct3DCreate8);
-        if (iatSlot && *iatSlot) {
-            DWORD oldProt = 0;
-            VirtualProtect(iatSlot, sizeof(void*), PAGE_READWRITE, &oldProt);
-            g_origDirect3DCreate8 = reinterpret_cast<IDirect3D8*(WINAPI*)(UINT)>(*iatSlot);
-            *iatSlot = reinterpret_cast<void*>(Hook_Direct3DCreate8);
-            VirtualProtect(iatSlot, sizeof(void*), oldProt, &oldProt);
-            CoopLog("TestHarness: Direct3DCreate8 IAT hooked (orig=%p)", g_origDirect3DCreate8);
-        }
+    // Hook DX8Wrapper::End_Scene & _Reset_Device directly inside Generals.exe (100% compatible with GenTool, DXVK & vanilla d3d8)
+    if (MH_CreateHook(reinterpret_cast<LPVOID>(gen108::kFn_DX8_EndScene),
+                      reinterpret_cast<LPVOID>(Hook_DX8EndScene),
+                      reinterpret_cast<LPVOID*>(&g_origDX8EndScene)) == MH_OK) {
+        CoopLog("TestHarness: Hooked DX8Wrapper::End_Scene (0x%08X)", gen108::kFn_DX8_EndScene);
+    }
+    if (MH_CreateHook(reinterpret_cast<LPVOID>(gen108::kFn_DX8_ResetDevice),
+                      reinterpret_cast<LPVOID>(Hook_DX8ResetDevice),
+                      reinterpret_cast<LPVOID*>(&g_origDX8ResetDevice)) == MH_OK) {
+        CoopLog("TestHarness: Hooked DX8Wrapper::_Reset_Device (0x%08X)", gen108::kFn_DX8_ResetDevice);
     }
     return true;
 }

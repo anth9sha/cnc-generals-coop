@@ -851,7 +851,7 @@ void CoopOverlay_OnDeviceReset() {
     g_dirty = true;
 }
 
-void CoopOverlay_Draw(IDirect3DDevice8* dev) {
+void CoopOverlay_Draw(IDirect3DDevice8* dev, bool inActiveScene) {
     if (!dev) return;
 
     if (CoopLauncher_IsBriefingPlaying()) {
@@ -882,8 +882,24 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
         }
     }
 
-    D3DVIEWPORT8 vp{};
-    if (FAILED(dev->GetViewport(&vp)) || vp.Width < 320 || vp.Height < 240) return;
+    D3DVIEWPORT8 origVp{};
+    bool hasOrigVp = SUCCEEDED(dev->GetViewport(&origVp));
+    D3DVIEWPORT8 fullVp = origVp;
+    IDirect3DSurface8* bb = nullptr;
+    if (SUCCEEDED(dev->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) {
+        D3DSURFACE_DESC bd{};
+        if (SUCCEEDED(bb->GetDesc(&bd)) && bd.Width >= 320 && bd.Height >= 240) {
+            fullVp.X = 0;
+            fullVp.Y = 0;
+            fullVp.Width = bd.Width;
+            fullVp.Height = bd.Height;
+            fullVp.MinZ = 0.0f;
+            fullVp.MaxZ = 1.0f;
+        }
+        bb->Release();
+    }
+    D3DVIEWPORT8 vp = fullVp;
+    if (vp.Width < 320 || vp.Height < 240) return;
 
     DrawMode mode = DrawMode::None;
     int x = 0, y = 0, w = 0, h = 0;
@@ -932,12 +948,18 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     }
     if (!g_tex) return;
 
-    DWORD sZEnable = 0, sLighting = 0, sAlpha = 0, sSrcBlend = 0, sDstBlend = 0, sCull = 0, sFvf = 0;
+    DWORD sZEnable = 0, sZWrite = 0, sLighting = 0, sAlpha = 0, sAlphaTest = 0, sFog = 0, sStencil = 0;
+    DWORD sSrcBlend = 0, sDstBlend = 0, sCull = 0, sFvf = 0;
     DWORD sColorOp = 0, sColorArg1 = 0, sAlphaOp = 0, sAlphaArg1 = 0, sMinF = 0, sMagF = 0;
+    DWORD sColorOp1 = 0, sAlphaOp1 = 0;
     IDirect3DBaseTexture8* prevTex = nullptr;
     dev->GetRenderState(D3DRS_ZENABLE, &sZEnable);
+    dev->GetRenderState(D3DRS_ZWRITEENABLE, &sZWrite);
     dev->GetRenderState(D3DRS_LIGHTING, &sLighting);
     dev->GetRenderState(D3DRS_ALPHABLENDENABLE, &sAlpha);
+    dev->GetRenderState(D3DRS_ALPHATESTENABLE, &sAlphaTest);
+    dev->GetRenderState(D3DRS_FOGENABLE, &sFog);
+    dev->GetRenderState(D3DRS_STENCILENABLE, &sStencil);
     dev->GetRenderState(D3DRS_SRCBLEND, &sSrcBlend);
     dev->GetRenderState(D3DRS_DESTBLEND, &sDstBlend);
     dev->GetRenderState(D3DRS_CULLMODE, &sCull);
@@ -949,11 +971,19 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     dev->GetTextureStageState(0, D3DTSS_ALPHAARG1, &sAlphaArg1);
     dev->GetTextureStageState(0, D3DTSS_MINFILTER, &sMinF);
     dev->GetTextureStageState(0, D3DTSS_MAGFILTER, &sMagF);
+    dev->GetTextureStageState(1, D3DTSS_COLOROP, &sColorOp1);
+    dev->GetTextureStageState(1, D3DTSS_ALPHAOP, &sAlphaOp1);
 
-    if (SUCCEEDED(dev->BeginScene())) {
+    bool sceneOk = inActiveScene || SUCCEEDED(dev->BeginScene());
+    if (sceneOk) {
+        dev->SetViewport(&fullVp);
         dev->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+        dev->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
         dev->SetRenderState(D3DRS_LIGHTING, FALSE);
         dev->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
         dev->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
         dev->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
         dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
@@ -965,6 +995,8 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
         dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE);
         dev->SetTextureStageState(0, D3DTSS_MINFILTER, D3DTEXF_POINT);
         dev->SetTextureStageState(0, D3DTSS_MAGFILTER, D3DTEXF_POINT);
+        dev->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+        dev->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
 
         float x0 = static_cast<float>(x) - 0.5f;
         float y0 = static_cast<float>(y) - 0.5f;
@@ -977,15 +1009,21 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
             {x1, y1, 0.0f, 1.0f, 1.0f, 1.0f},
         };
         dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, verts, sizeof(QuadVertex));
-        dev->EndScene();
+        if (!inActiveScene) {
+            dev->EndScene();
+        }
     }
 
     dev->SetTexture(0, prevTex);
     if (prevTex) prevTex->Release();
     dev->SetVertexShader(sFvf);
     dev->SetRenderState(D3DRS_ZENABLE, sZEnable);
+    dev->SetRenderState(D3DRS_ZWRITEENABLE, sZWrite);
     dev->SetRenderState(D3DRS_LIGHTING, sLighting);
     dev->SetRenderState(D3DRS_ALPHABLENDENABLE, sAlpha);
+    dev->SetRenderState(D3DRS_ALPHATESTENABLE, sAlphaTest);
+    dev->SetRenderState(D3DRS_FOGENABLE, sFog);
+    dev->SetRenderState(D3DRS_STENCILENABLE, sStencil);
     dev->SetRenderState(D3DRS_SRCBLEND, sSrcBlend);
     dev->SetRenderState(D3DRS_DESTBLEND, sDstBlend);
     dev->SetRenderState(D3DRS_CULLMODE, sCull);
@@ -995,6 +1033,11 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     dev->SetTextureStageState(0, D3DTSS_ALPHAARG1, sAlphaArg1);
     dev->SetTextureStageState(0, D3DTSS_MINFILTER, sMinF);
     dev->SetTextureStageState(0, D3DTSS_MAGFILTER, sMagF);
+    dev->SetTextureStageState(1, D3DTSS_COLOROP, sColorOp1);
+    dev->SetTextureStageState(1, D3DTSS_ALPHAOP, sAlphaOp1);
+    if (hasOrigVp) {
+        dev->SetViewport(&origVp);
+    }
 }
 
 bool InstallOverlayHooks() {
