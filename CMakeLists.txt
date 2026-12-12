@@ -53,3 +53,21 @@ if (MINGW)
         -Wl,--enable-stdcall-fixup
     )
 endif()
+
+add_executable(GeneralsCoopLauncher WIN32
+    src/coop_launcher_app.cpp
+)
+target_link_libraries(GeneralsCoopLauncher PRIVATE
+    winhttp
+    comctl32
+    user32
+    gdi32
+    shell32
+)
+if (MINGW)
+    target_link_options(GeneralsCoopLauncher PRIVATE
+        -static
+        -static-libgcc
+        -static-libstdc++
+    )
+endif()

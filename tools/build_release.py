@@ -15,6 +15,7 @@ import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD_DLL = os.path.join(REPO_ROOT, "build", "dinput8.dll")
+BUILD_LAUNCHER = os.path.join(REPO_ROOT, "build", "GeneralsCoopLauncher.exe")
 STEAM_DLL = r"F:\CCGenerals\_tools\steamworks\Windows-x86\steam_api.dll"
 DEFAULT_OUT = r"F:\CCGenerals\_coop_work\release\GeneralsCoop-v1.0.zip"
 
@@ -56,6 +57,9 @@ if exist "steam_api.dll" del /f /q "steam_api.dll"
 if exist "steam_appid.txt" del /f /q "steam_appid.txt"
 if exist "coop_config.ini" del /f /q "coop_config.ini"
 if exist "coop_log.txt" del /f /q "coop_log.txt"
+if exist "coop_version.txt" del /f /q "coop_version.txt"
+if exist "GeneralsCoopLauncher.exe" del /f /q "GeneralsCoopLauncher.exe"
+if exist "GeneralsCoopLauncher.exe.old" del /f /q "GeneralsCoopLauncher.exe.old"
 echo Done! Game restored to vanilla state.
 pause
 """
@@ -67,7 +71,8 @@ README_TXT = """============================================================
 УСТАНОВКА (30 секунд):
 1. Распакуй ВСЕ файлы из этого архива в папку с Generals.exe
    (где лежат Generals.exe, Maps.big, INI.big).
-2. Запусти Generals.exe.
+2. Запускай игру через GeneralsCoopLauncher.exe (он сам проверит
+   обновления с GitHub и запустит Generals.exe).
 3. В главном меню под «ВЫХОД ИЗ ИГРЫ» появится кнопка «КООП КАМПАНИЯ».
 
 КАК ИГРАТЬ С ДРУЗЬЯМИ:
@@ -111,6 +116,8 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         zf.write(BUILD_DLL, "dinput8.dll")
+        if os.path.isfile(BUILD_LAUNCHER):
+            zf.write(BUILD_LAUNCHER, "GeneralsCoopLauncher.exe")
         zf.write(STEAM_DLL, "steam_api.dll")
         zf.writestr("steam_appid.txt", "480\n")
         zf.writestr("coop_config.ini", DEFAULT_INI)
