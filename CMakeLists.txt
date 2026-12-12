@@ -56,9 +56,15 @@ endif()
 
 add_executable(GeneralsCoopLauncher WIN32
     src/coop_launcher_app.cpp
+    src/launcher.rc
+)
+target_include_directories(GeneralsCoopLauncher PRIVATE
+    "F:/CCGenerals/_tools/webview2/build/native/include"
 )
 target_link_libraries(GeneralsCoopLauncher PRIVATE
     winhttp
+    ole32
+    uuid
     comctl32
     user32
     gdi32

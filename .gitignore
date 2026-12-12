@@ -1,17 +1,6 @@
-# Local tools, test installs, backups, dumps, and private state
-local/
-backup/
-testinstall/
 build/
-dist/
+dist_installer/
+launcher-ui/node_modules/
+launcher-ui/dist/
 *.log
-*.dmp
-*.sav
-*.big
-*.bik
-*.exe
-*.dll
-!tools/*.py
-__pycache__/
-.pytest_cache/
-*.pyc
+*.old

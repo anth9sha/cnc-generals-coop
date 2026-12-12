@@ -17,6 +17,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD_NATIVE_EXE = r"F:\CCGenerals\_coop_work\GeneralsGameCode\build\mingw32\Generals\GeneralsCoop.exe"
 BUILD_LAUNCHER = os.path.join(REPO_ROOT, "build", "GeneralsCoopLauncher.exe")
 D3D8TO9_DLL = r"F:\CCGenerals\_tools\d3d8to9\d3d8.dll"
+WEBVIEW2_DLL = r"F:\CCGenerals\_tools\webview2\build\native\x86\WebView2Loader.dll"
+COOP_WND = os.path.join(REPO_ROOT, "assets", "Window", "Menus", "CoopLobbyMenu.wnd")
 MINGW_BIN = r"F:\CCGenerals\_tools\mingw32\bin"
 STEAM_DLL = r"F:\CCGenerals\_tools\steamworks\Windows-x86\steam_api.dll"
 DEFAULT_OUT = r"F:\CCGenerals\_coop_work\release\GeneralsCoop-v1.0.zip"
@@ -42,9 +44,9 @@ econ_tier=1
 combat_bonus_pct=0
 
 [qol]
-; 60 FPS render + 60Hz logic (switchable 60/30Hz in Launcher & in-game Lobby)
+; 60 FPS render + 30Hz logic (1.0x exact game speed)
 target_fps=60
-logic_hz=60
+logic_hz=30
 ; Smooth RMB/MMB camera drag panning
 camera_drag_pan=1
 ; True borderless fullscreen (D3D9 + Shift+Tab Steam Overlay + 0 Alt+Tab crashes)
@@ -126,6 +128,10 @@ def main():
         zf.write(BUILD_NATIVE_EXE, "GeneralsCoop.exe")
         if os.path.isfile(BUILD_LAUNCHER):
             zf.write(BUILD_LAUNCHER, "GeneralsCoopLauncher.exe")
+        if os.path.isfile(WEBVIEW2_DLL):
+            zf.write(WEBVIEW2_DLL, "WebView2Loader.dll")
+        if os.path.isfile(COOP_WND):
+            zf.write(COOP_WND, "Window/Menus/CoopLobbyMenu.wnd")
         if os.path.isfile(D3D8TO9_DLL):
             zf.write(D3D8TO9_DLL, "d3d8.dll")
         for rt in ("libgcc_s_dw2-1.dll", "libwinpthread-1.dll", "libstdc++-6.dll"):
