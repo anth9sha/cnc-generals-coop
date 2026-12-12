@@ -1,7 +1,7 @@
 ; Command & Conquer: Generals — Co-op Mod Installer (Inno Setup 6)
 #define MyAppName "C&C Generals Co-op Mod"
 #define MyShortcutName "Generals Co-op Mod"
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.0.3"
 #define MyAppPublisher "anth9sha"
 #define MyAppURL "https://github.com/anth9sha/cnc-generals-coop"
 #define MyAppExeName "GeneralsCoopLauncher.exe"
@@ -17,7 +17,7 @@ DefaultDirName={code:GetDetectedGeneralsDir}
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 OutputDir=F:\CCGenerals\_coop_work\generals-coop\dist_installer
-OutputBaseFilename=GeneralsCoopSetup-v1.0.2
+OutputBaseFilename=GeneralsCoopSetup-v1.0.3
 SetupIconFile=F:\CCGenerals\_coop_work\generals-coop\assets\brand\generals_coop.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max

@@ -21,7 +21,7 @@ namespace {
 constexpr wchar_t kApiHost[]   = L"api.github.com";
 constexpr wchar_t kApiPath[]   = L"/repos/anth9sha/cnc-generals-coop/releases/latest";
 constexpr wchar_t kUserAgent[] = L"GeneralsCoopLauncher/2.2";
-constexpr char kCurrentAppVersion[] = "v1.0.2";
+constexpr char kCurrentAppVersion[] = "v1.0.3";
 constexpr int kWinW = 1060;
 constexpr int kWinH = 640;
 
