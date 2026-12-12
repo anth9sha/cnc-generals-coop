@@ -22,8 +22,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequired=admin
+CloseApplications=yes
 ArchitecturesAllowed=x86compatible x64compatible
 
 [Languages]
