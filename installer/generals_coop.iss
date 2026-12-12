@@ -32,6 +32,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на Рабочем столе"; GroupDescription: "Ярлыки:"
+Name: "startmenuicon"; Description: "Создать ярлык в меню «Пуск»"; GroupDescription: "Ярлыки:"
 
 [Files]
 Source: "F:\CCGenerals\Command and Conquer Generals\GeneralsCoopLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -46,7 +47,7 @@ Source: "F:\CCGenerals\Command and Conquer Generals\libstdc++-6.dll"; DestDir: "
 Source: "F:\CCGenerals\Command and Conquer Generals\Window\Menus\CoopLobbyMenu.wnd"; DestDir: "{app}\Window\Menus"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
