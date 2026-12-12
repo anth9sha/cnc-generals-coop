@@ -1,5 +1,6 @@
 ; Command & Conquer: Generals — Co-op Mod Installer (Inno Setup 6)
-#define MyAppName "C&C Generals: Co-op Mod"
+#define MyAppName "C&C Generals Co-op Mod"
+#define MyShortcutName "Generals Co-op Mod"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "anth9sha"
 #define MyAppURL "https://github.com/anth9sha/cnc-generals-coop"
@@ -39,7 +40,7 @@ Name: "{app}"; Permissions: users-modify
 Name: "{app}\Window\Menus"; Permissions: users-modify
 
 [Files]
-Source: "F:\CCGenerals\Command and Conquer Generals\GeneralsCoopLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "F:\CCGenerals\_coop_work\generals-coop\build\GeneralsCoopLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\GeneralsCoop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\d3d8.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,8 +52,8 @@ Source: "F:\CCGenerals\Command and Conquer Generals\libstdc++-6.dll"; DestDir: "
 Source: "F:\CCGenerals\Command and Conquer Generals\Window\Menus\CoopLobbyMenu.wnd"; DestDir: "{app}\Window\Menus"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\{#MyShortcutName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: startmenuicon
+Name: "{autodesktop}\{#MyShortcutName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Запустить лаунчер {#MyAppName}"; Flags: nowait postinstall skipifsilent
