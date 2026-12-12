@@ -14,8 +14,10 @@ import os
 import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BUILD_DLL = os.path.join(REPO_ROOT, "build", "dinput8.dll")
+BUILD_NATIVE_EXE = r"F:\CCGenerals\_coop_work\GeneralsGameCode\build\mingw32\Generals\GeneralsCoop.exe"
 BUILD_LAUNCHER = os.path.join(REPO_ROOT, "build", "GeneralsCoopLauncher.exe")
+D3D8TO9_DLL = r"F:\CCGenerals\_tools\d3d8to9\d3d8.dll"
+MINGW_BIN = r"F:\CCGenerals\_tools\mingw32\bin"
 STEAM_DLL = r"F:\CCGenerals\_tools\steamworks\Windows-x86\steam_api.dll"
 DEFAULT_OUT = r"F:\CCGenerals\_coop_work\release\GeneralsCoop-v1.0.zip"
 
@@ -40,26 +42,31 @@ econ_tier=1
 combat_bonus_pct=0
 
 [qol]
-; 60 FPS render (30Hz logic for exact 1.0x speed & multiplayer sync)
+; 60 FPS render + 60Hz logic (switchable 60/30Hz in Launcher & in-game Lobby)
 target_fps=60
+logic_hz=60
 ; Smooth RMB/MMB camera drag panning
 camera_drag_pan=1
-; True borderless fullscreen (instant Alt+Tab, no minimize crashes)
+; True borderless fullscreen (D3D9 + Shift+Tab Steam Overlay + 0 Alt+Tab crashes)
 borderless_fullscreen=1
 """
 
 UNINSTALL_BAT = """@echo off
 chcp 65001 >nul
-echo Removing C&C Generals Campaign Co-op mod files...
+echo Removing C&C Generals Campaign Co-op files...
+if exist "GeneralsCoop.exe" del /f /q "GeneralsCoop.exe"
+if exist "GeneralsCoopLauncher.exe" del /f /q "GeneralsCoopLauncher.exe"
+if exist "GeneralsCoopLauncher.exe.old" del /f /q "GeneralsCoopLauncher.exe.old"
 if exist "dinput8.dll" del /f /q "dinput8.dll"
-if exist "dinput8.dll.vanilla_bak" ren "dinput8.dll.vanilla_bak" "dinput8.dll"
+if exist "d3d8.dll" del /f /q "d3d8.dll"
+if exist "d3d8.dll.bak" ren "d3d8.dll.bak" "d3d8.dll"
+if exist "libwinpthread-1.dll" del /f /q "libwinpthread-1.dll"
+if exist "libstdc++-6.dll" del /f /q "libstdc++-6.dll"
 if exist "steam_api.dll" del /f /q "steam_api.dll"
 if exist "steam_appid.txt" del /f /q "steam_appid.txt"
 if exist "coop_config.ini" del /f /q "coop_config.ini"
-if exist "coop_log.txt" del /f /q "coop_log.txt"
+if exist "coop_native.log" del /f /q "coop_native.log"
 if exist "coop_version.txt" del /f /q "coop_version.txt"
-if exist "GeneralsCoopLauncher.exe" del /f /q "GeneralsCoopLauncher.exe"
-if exist "GeneralsCoopLauncher.exe.old" del /f /q "GeneralsCoopLauncher.exe.old"
 echo Done! Game restored to vanilla state.
 pause
 """
@@ -108,16 +115,22 @@ def main():
     ap.add_argument("--out", default=DEFAULT_OUT, help="Output ZIP file path")
     args = ap.parse_args()
 
-    if not os.path.isfile(BUILD_DLL):
-        raise SystemExit(f"Missing {BUILD_DLL} — build dinput8.dll first!")
+    if not os.path.isfile(BUILD_NATIVE_EXE):
+        raise SystemExit(f"Missing {BUILD_NATIVE_EXE} — build GeneralsCoop.exe first!")
     if not os.path.isfile(STEAM_DLL):
         raise SystemExit(f"Missing {STEAM_DLL}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        zf.write(BUILD_DLL, "dinput8.dll")
+        zf.write(BUILD_NATIVE_EXE, "GeneralsCoop.exe")
         if os.path.isfile(BUILD_LAUNCHER):
             zf.write(BUILD_LAUNCHER, "GeneralsCoopLauncher.exe")
+        if os.path.isfile(D3D8TO9_DLL):
+            zf.write(D3D8TO9_DLL, "d3d8.dll")
+        for rt in ("libwinpthread-1.dll", "libstdc++-6.dll"):
+            p = os.path.join(MINGW_BIN, rt)
+            if os.path.isfile(p):
+                zf.write(p, rt)
         zf.write(STEAM_DLL, "steam_api.dll")
         zf.writestr("steam_appid.txt", "480\n")
         zf.writestr("coop_config.ini", DEFAULT_INI)
