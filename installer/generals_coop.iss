@@ -34,6 +34,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Создать ярлык на Рабочем столе"; GroupDescription: "Ярлыки:"
 Name: "startmenuicon"; Description: "Создать ярлык в меню «Пуск»"; GroupDescription: "Ярлыки:"
 
+[Dirs]
+Name: "{app}"; Permissions: users-modify
+Name: "{app}\Window\Menus"; Permissions: users-modify
+
 [Files]
 Source: "F:\CCGenerals\Command and Conquer Generals\GeneralsCoopLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion

@@ -185,8 +185,18 @@ void ScanInstalledGames() {
     if (g_gameDir.empty()) g_gameDir = g_exeDir;
 }
 
+std::string GetLauncherDataDir() {
+    wchar_t appData[MAX_PATH] = {};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, appData)) && appData[0]) {
+        std::string dir = WideToUtf8(appData) + "\\GeneralsCoopLauncher";
+        CreateDirectoryA(dir.c_str(), nullptr);
+        return dir;
+    }
+    return g_exeDir;
+}
+
 void LoadSettings() {
-    std::string stateIni = g_exeDir + "\\launcher_state.ini";
+    std::string stateIni = GetLauncherDataDir() + "\\launcher_state.ini";
     char savedDir[MAX_PATH] = {};
     GetPrivateProfileStringA("launcher", "game_dir", "", savedDir, sizeof(savedDir), stateIni.c_str());
     if (savedDir[0] && (FileExists(std::string(savedDir) + "\\Generals.exe") || FileExists(std::string(savedDir) + "\\GeneralsCoop.exe"))) {
@@ -203,7 +213,7 @@ void LoadSettings() {
 }
 
 void SaveSettings() {
-    std::string stateIni = g_exeDir + "\\launcher_state.ini";
+    std::string stateIni = GetLauncherDataDir() + "\\launcher_state.ini";
     WritePrivateProfileStringA("launcher", "game_dir", g_gameDir.c_str(), stateIni.c_str());
 
     std::string ini = g_gameDir + "\\coop_config.ini";
@@ -658,7 +668,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int) {
         return 1;
     }
 
-    std::wstring userData = Utf8ToWide(g_exeDir + "\\_launcher_cache");
+    std::wstring userData = Utf8ToWide(GetLauncherDataDir() + "\\webview2_cache");
     fnCreate(nullptr, userData.c_str(), nullptr, new EnvHandler());
     SetTimer(g_hwnd, 1, 2500, nullptr);
 
