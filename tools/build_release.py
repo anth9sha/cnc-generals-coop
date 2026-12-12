@@ -60,6 +60,7 @@ if exist "GeneralsCoopLauncher.exe.old" del /f /q "GeneralsCoopLauncher.exe.old"
 if exist "dinput8.dll" del /f /q "dinput8.dll"
 if exist "d3d8.dll" del /f /q "d3d8.dll"
 if exist "d3d8.dll.bak" ren "d3d8.dll.bak" "d3d8.dll"
+if exist "libgcc_s_dw2-1.dll" del /f /q "libgcc_s_dw2-1.dll"
 if exist "libwinpthread-1.dll" del /f /q "libwinpthread-1.dll"
 if exist "libstdc++-6.dll" del /f /q "libstdc++-6.dll"
 if exist "steam_api.dll" del /f /q "steam_api.dll"
@@ -127,7 +128,7 @@ def main():
             zf.write(BUILD_LAUNCHER, "GeneralsCoopLauncher.exe")
         if os.path.isfile(D3D8TO9_DLL):
             zf.write(D3D8TO9_DLL, "d3d8.dll")
-        for rt in ("libwinpthread-1.dll", "libstdc++-6.dll"):
+        for rt in ("libgcc_s_dw2-1.dll", "libwinpthread-1.dll", "libstdc++-6.dll"):
             p = os.path.join(MINGW_BIN, rt)
             if os.path.isfile(p):
                 zf.write(p, rt)
