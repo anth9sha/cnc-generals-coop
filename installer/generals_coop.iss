@@ -1,7 +1,7 @@
 ; Command & Conquer: Generals — Co-op Mod Installer (Inno Setup 6)
 #define MyAppName "C&C Generals Co-op Mod"
 #define MyShortcutName "Generals Co-op Mod"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "anth9sha"
 #define MyAppURL "https://github.com/anth9sha/cnc-generals-coop"
 #define MyAppExeName "GeneralsCoopLauncher.exe"
@@ -17,7 +17,7 @@ DefaultDirName={code:GetDetectedGeneralsDir}
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 OutputDir=F:\CCGenerals\_coop_work\generals-coop\dist_installer
-OutputBaseFilename=GeneralsCoopSetup-v1.0.0
+OutputBaseFilename=GeneralsCoopSetup-v1.0.1
 SetupIconFile=F:\CCGenerals\_coop_work\generals-coop\assets\brand\generals_coop.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
@@ -41,8 +41,8 @@ Name: "{app}\Window\Menus"; Permissions: users-modify
 
 [Files]
 Source: "F:\CCGenerals\_coop_work\generals-coop\build\GeneralsCoopLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "F:\CCGenerals\Command and Conquer Generals\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "F:\CCGenerals\Command and Conquer Generals\GeneralsCoop.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "F:\CCGenerals\_tools\webview2\build\native\x86\WebView2Loader.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "F:\CCGenerals\_coop_work\GeneralsGameCode\build\mingw32\Generals\GeneralsCoop.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\d3d8.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\steam_api.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "F:\CCGenerals\Command and Conquer Generals\steam_appid.txt"; DestDir: "{app}"; Flags: ignoreversion

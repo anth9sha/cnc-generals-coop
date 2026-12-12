@@ -19,8 +19,9 @@
 namespace {
 
 constexpr wchar_t kApiHost[]   = L"api.github.com";
-constexpr wchar_t kApiPath[]   = L"/repos/anth9sha/cnc-generals-coop/releases/tags/v1.0";
-constexpr wchar_t kUserAgent[] = L"GeneralsCoopLauncher/2.1";
+constexpr wchar_t kApiPath[]   = L"/repos/anth9sha/cnc-generals-coop/releases/latest";
+constexpr wchar_t kUserAgent[] = L"GeneralsCoopLauncher/2.2";
+constexpr char kCurrentAppVersion[] = "v1.0.1";
 constexpr int kWinW = 1060;
 constexpr int kWinH = 640;
 
@@ -230,9 +231,26 @@ void SaveSettings() {
     WritePrivateProfileStringA("ai", "preset", num, ini.c_str());
 }
 
+std::string ReadLocalVersionTag() {
+    if (g_gameDir.empty()) return kCurrentAppVersion;
+    std::string verFile = g_gameDir + "\\coop_version.txt";
+    if (FILE* f = std::fopen(verFile.c_str(), "rb")) {
+        char b[128] = {};
+        size_t n = std::fread(b, 1, sizeof(b) - 1, f);
+        std::fclose(f);
+        std::string s(b, n);
+        while (!s.empty() && (s.back() == '\r' || s.back() == '\n')) s.pop_back();
+        size_t bar = s.find('|');
+        if (bar != std::string::npos && bar > 0) return s.substr(0, bar);
+        if (!s.empty() && s[0] == 'v') return s;
+    }
+    return kCurrentAppVersion;
+}
+
 void PushStateToUi() {
     bool hasCoop = !g_gameDir.empty() && FileExists(g_gameDir + "\\GeneralsCoop.exe");
-    std::string j = "{\"type\":\"state\",\"version\":\"v1.0.0\"";
+    std::string ver = ReadLocalVersionTag();
+    std::string j = "{\"type\":\"state\",\"version\":\"" + JsonEscape(ver) + "\"";
     j += ",\"steamRunning\":" + std::string(IsSteamRunning() ? "true" : "false");
     j += ",\"gameDir\":\"" + JsonEscape(g_gameDir) + "\"";
     j += ",\"hasCoopInstalled\":" + std::string(hasCoop ? "true" : "false");
@@ -395,46 +413,62 @@ bool ExtractZipTo(const std::string& zipPath, const std::string& targetDir) {
 void DoCheckUpdate(bool forceDownload) {
     if (g_busy) return;
     g_busy = true;
-    PostStatus("Проверка обновлений...", "GitHub: anth9sha/cnc-generals-coop", 15);
+    PostStatus("Проверка обновлений...", "GitHub Releases", 15);
     std::string json;
     if (!HttpGetToString(kApiHost, kApiPath, json)) {
-        PostStatus("Офлайн-режим (готово к запуску)", "v2.0 Native", 100);
+        PostStatus("Офлайн-режим (" + ReadLocalVersionTag() + ")", "Готов к запуску", 100);
         g_busy = false;
         return;
     }
-    size_t pos = json.find("GeneralsCoop-v1.0.zip");
+    std::string remoteTag = ExtractJsonStr(json, 0, "tag_name");
+    if (remoteTag.empty()) remoteTag = kCurrentAppVersion;
+
+    // Find any GeneralsCoop*.zip asset in the latest release
+    size_t pos = json.find("GeneralsCoop");
+    while (pos != std::string::npos) {
+        size_t qEnd = json.find('"', pos);
+        if (qEnd != std::string::npos && qEnd - pos >= 4 &&
+            json.compare(qEnd - 4, 4, ".zip") == 0) {
+            break;
+        }
+        pos = json.find("GeneralsCoop", pos + 12);
+    }
     if (pos == std::string::npos) {
-        PostStatus("Готов к запуску", "v2.0 Native", 100);
+        PostStatus("Установлена актуальная версия " + remoteTag, "Готов к запуску", 100);
         g_busy = false;
         return;
     }
     std::string stamp = ExtractJsonStr(json, pos, "updated_at");
     std::string url   = ExtractJsonStr(json, pos, "browser_download_url");
+    std::string fullRemoteKey = remoteTag + "|" + stamp;
     std::string verFile = g_gameDir + "\\coop_version.txt";
-    std::string localStamp;
+    std::string localKey;
     if (FILE* f = std::fopen(verFile.c_str(), "rb")) {
-        char b[128] = {}; size_t n = std::fread(b, 1, sizeof(b) - 1, f); std::fclose(f);
-        localStamp.assign(b, n);
-        while (!localStamp.empty() && (localStamp.back() == '\r' || localStamp.back() == '\n')) localStamp.pop_back();
+        char b[160] = {}; size_t n = std::fread(b, 1, sizeof(b) - 1, f); std::fclose(f);
+        localKey.assign(b, n);
+        while (!localKey.empty() && (localKey.back() == '\r' || localKey.back() == '\n')) localKey.pop_back();
     }
     bool installed = FileExists(g_gameDir + "\\GeneralsCoop.exe") &&
                      FileExists(g_gameDir + "\\libgcc_s_dw2-1.dll") &&
                      FileExists(g_gameDir + "\\Window\\Menus\\CoopLobbyMenu.wnd");
-    if (!forceDownload && installed && !stamp.empty() && stamp == localStamp) {
-        PostStatus("Установлена актуальная версия v1.0.0", "Актуально", 100);
+    if (!forceDownload && installed && !stamp.empty() && fullRemoteKey == localKey) {
+        PostStatus("Установлена актуальная версия " + remoteTag, "Актуально", 100);
     } else if (!url.empty() && !g_gameDir.empty()) {
-        PostStatus("Загрузка обновления...", "v1.0.0", 20);
+        PostStatus("Загрузка обновления " + remoteTag + "...", "GitHub", 20);
         std::string zip = g_gameDir + "\\_coop_update.zip";
         if (HttpDownloadUrlToFile(url, zip) && ExtractZipTo(zip, g_gameDir)) {
-            if (FILE* f = std::fopen(verFile.c_str(), "wb")) { std::fwrite(stamp.data(), 1, stamp.size(), f); std::fclose(f); }
+            if (FILE* f = std::fopen(verFile.c_str(), "wb")) {
+                std::fwrite(fullRemoteKey.data(), 1, fullRemoteKey.size(), f);
+                std::fclose(f);
+            }
             ScanInstalledGames();
             PushStateToUi();
-            PostStatus("Обновление установлено (v1.0.0)", "Готово к запуску", 100);
+            PostStatus("Обновление " + remoteTag + " установлено!", "Готово к запуску", 100);
         } else {
-            PostStatus("Не удалось загрузить обновление", "Проверьте интернет", 0);
+            PostStatus("Не удалось загрузить обновление " + remoteTag, "Проверьте интернет", 0);
         }
     } else {
-        PostStatus("Готов к запуску", "v1.0.0", 100);
+        PostStatus("Готов к запуску (" + remoteTag + ")", remoteTag, 100);
     }
     g_busy = false;
 }
