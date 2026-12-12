@@ -509,12 +509,30 @@ bool SteamNet_SendUdp(uint32_t destIpHost, uint16_t destPortHost, const char* da
     bool isBcast = (destIpHost == 0xFFFFFFFFu || (destIpHost & 0xFFu) == 0xFFu);
     int sendFlags = (destPortHost == 8086) ? (8 | 1) /*Reliable+NoNagle*/ : 1 /*Unreliable+NoNagle*/;
 
+    int sentCount = 0;
     for (const auto& p : g_peers) {
         if (p.steamId == g_mySteamId) continue;
         if (!isBcast && p.virtIpHost != destIpHost) continue;
         SteamNetIdentityBuf id{};
         fn_NetId_SetSteamID64(id.data, p.steamId);
         fn_NetMsg_Send(g_iNetMsg, id.data, pkt.data(), static_cast<uint32_t>(pkt.size()), sendFlags, 0);
+        sentCount++;
+    }
+    // Safety fallback: if a unicast packet targeted a non-virtual IP (e.g. cached real LAN/VPN IP),
+    // still deliver it to lobby peers rather than silently dropping it.
+    if (!isBcast && sentCount == 0 && g_peers.size() > 1) {
+        static uint32_t lastFallbackIp = 0;
+        if (lastFallbackIp != destIpHost) {
+            lastFallbackIp = destIpHost;
+            CoopLog("SteamNet: Fallback-routing unicast UDP destIp=0x%08X port=%u to %zu lobby peer(s)",
+                    destIpHost, destPortHost, g_peers.size() - 1);
+        }
+        for (const auto& p : g_peers) {
+            if (p.steamId == g_mySteamId) continue;
+            SteamNetIdentityBuf id{};
+            fn_NetId_SetSteamID64(id.data, p.steamId);
+            fn_NetMsg_Send(g_iNetMsg, id.data, pkt.data(), static_cast<uint32_t>(pkt.size()), sendFlags, 0);
+        }
     }
     LeaveCriticalSection(&g_steamCs);
     return true;

@@ -26,6 +26,7 @@ static int(WSAAPI* g_origSendTo)(SOCKET, const char*, int, int, const struct soc
 static int(WSAAPI* g_origRecvFrom)(SOCKET, char*, int, int, struct sockaddr*, int*) = nullptr;
 static int(WSAAPI* g_origSelect)(int, fd_set*, fd_set*, fd_set*, const struct timeval*) = nullptr;
 static struct hostent*(WSAAPI* g_origGetHostByName)(const char*) = nullptr;
+static uint32_t(__thiscall* g_origGetLanIP)(void*) = nullptr;
 
 static struct {
     SOCKET sock;
@@ -353,6 +354,24 @@ static struct hostent* WSAAPI Hook_gethostbyname(const char* name) {
     return real;
 }
 
+static uint32_t __fastcall Hook_OptionPrefs_GetLanIP(void* self, void* /*edx*/) {
+    if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && SteamNet_IsActive()) {
+        uint32_t vip = SteamNet_GetVirtualLocalIpHostOrder();
+        if (vip != 0) {
+            static uint32_t lastLoggedVip = 0;
+            if (lastLoggedVip != vip) {
+                lastLoggedVip = vip;
+                CoopLog("WinsockShim(Steam): Overriding OptionPreferences::getLANIPAddress -> %u.%u.%u.%u (0x%08X)",
+                        (vip >> 24) & 0xFF, (vip >> 16) & 0xFF, (vip >> 8) & 0xFF, vip & 0xFF, vip);
+            }
+            return vip;
+        }
+    } else if (g_coopConfig.netMode == CoopNetMode::LocalTestShim && g_coopConfig.virtualLocalIp != 0) {
+        return g_coopConfig.virtualLocalIp;
+    }
+    return g_origGetLanIP ? g_origGetLanIP(self) : 0;
+}
+
 bool InstallWinsockShim() {
     if (!g_sockCsInit) {
         InitializeCriticalSection(&g_sockCs);
@@ -376,7 +395,10 @@ bool InstallWinsockShim() {
     MH_STATUS s6 = MH_CreateHookApi(L"wsock32.dll", "select",
                      reinterpret_cast<LPVOID>(Hook_select),
                      reinterpret_cast<LPVOID*>(&g_origSelect));
-    CoopLog("WinsockShim installed (netMode=%d, statuses=%d,%d,%d,%d,%d,%d)",
-            static_cast<int>(g_coopConfig.netMode), (int)s1, (int)s2, (int)s3, (int)s4, (int)s5, (int)s6);
+    MH_STATUS s7 = MH_CreateHook(reinterpret_cast<LPVOID>(gen108::kFn_OptionPrefs_GetLanIP),
+                     reinterpret_cast<LPVOID>(Hook_OptionPrefs_GetLanIP),
+                     reinterpret_cast<LPVOID*>(&g_origGetLanIP));
+    CoopLog("WinsockShim installed (netMode=%d, statuses=%d,%d,%d,%d,%d,%d,%d)",
+            static_cast<int>(g_coopConfig.netMode), (int)s1, (int)s2, (int)s3, (int)s4, (int)s5, (int)s6, (int)s7);
     return true;
 }

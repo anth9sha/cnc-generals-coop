@@ -272,9 +272,10 @@ void __fastcall Hook_GameLogic_Update(void* thisPtr, void* /*edx*/) {
 
     // In Multiplayer / Co-op (TheNetwork != nullptr), Network::isTimeForNewFrame() ALREADY paces
     // GameLogic::update() to exact 30Hz lockstep across all peers. Never delay or drop networked logic ticks!
+    // Also skip gating during Shell/Main Menu map loading (glFrame <= 5 or shell visible) to avoid menu stalls.
     if (net == nullptr && g_coopConfig.targetFps > 30 && g_qpcFreq.QuadPart > 0) {
         uint32_t glFrame = *reinterpret_cast<uint32_t*>(reinterpret_cast<uint8_t*>(thisPtr) + gen108::kOff_GameLogic_Frame);
-        if (glFrame > 0) {
+        if (glFrame > 5 && !IsShellVisible()) {
             LARGE_INTEGER now{};
             QueryPerformanceCounter(&now);
             LONGLONG logicStep = g_qpcFreq.QuadPart / 30;
@@ -321,11 +322,13 @@ void CoopQol_EnsureBorderlessFullscreen(HWND gameHwnd) {
     LONG newExStyle = exStyle & ~(WS_EX_DLGMODALFRAME | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE | WS_EX_WINDOWEDGE);
     SetWindowLongA(gameHwnd, GWL_STYLE, newStyle);
     SetWindowLongA(gameHwnd, GWL_EXSTYLE, newExStyle);
-    SetWindowPos(gameHwnd, HWND_TOP, monX, monY, monW, monH,
+    // +1px height prevents Windows 10/11 DWM from promoting a WS_POPUP D3D8 window to exclusive FSO flip
+    // (which otherwise breaks cursor/overlay composition and causes freezes).
+    SetWindowPos(gameHwnd, HWND_TOP, monX, monY, monW, monH + 1,
                  SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     g_borderlessAppliedHwnd = gameHwnd;
     CoopLog("CoopQoL: Applied borderless fullscreen on hwnd=%p (%dx%d at %d,%d)",
-            gameHwnd, monW, monH, monX, monY);
+            gameHwnd, monW, monH + 1, monX, monY);
 }
 
 void CoopQol_BeforeEngineUpdate() {
@@ -381,13 +384,22 @@ bool CoopQol_HandleWndMsg(
     HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, WNDPROC origWndProc,
     bool overlayInteractive, LRESULT& outResult) {
     if (!g_coopConfig.cameraDragPan || g_cam.replaying) return false;
-    if (hwnd) g_cam.hwnd = hwnd;
 
     if (msg == WM_KILLFOCUS || msg == WM_CAPTURECHANGED ||
         (msg == WM_ACTIVATEAPP && wParam == FALSE)) {
         CancelCameraDrag();
         return false;
     }
+
+    // Fast-path filter: NEVER touch engine pointers or call virtual methods on unrelated Win32 messages
+    // (WM_SETCURSOR, WM_PAINT, WM_SIZE, idle WM_MOUSEMOVE, etc.)!
+    const bool isDragMsg =
+        (msg == WM_RBUTTONDOWN) || (msg == WM_RBUTTONUP && g_cam.rmbDown) ||
+        (msg == WM_MBUTTONDOWN) || (msg == WM_MBUTTONUP && g_cam.mmbDown) ||
+        (msg == WM_MOUSEMOVE && (g_cam.rmbDown || g_cam.mmbDown));
+    if (!isDragMsg) return false;
+
+    if (hwnd) g_cam.hwnd = hwnd;
 
     if (overlayInteractive || !IsInActiveGameplay()) {
         if (g_cam.rmbDown || g_cam.mmbDown) {

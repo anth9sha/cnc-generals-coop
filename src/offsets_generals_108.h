@@ -160,6 +160,7 @@ constexpr uintptr_t kFn_AI_DestroyGroup             = 0x00498DD0;
 
 constexpr uintptr_t kFn_GameEngine_Update           = 0x0040B5C0;
 constexpr uintptr_t kFn_GameLogic_Update            = 0x00494BE0;
+constexpr uintptr_t kFn_OptionPrefs_GetLanIP        = 0x0045B860;
 
 // Vtable byte offsets
 constexpr uintptr_t kVtblOff_View_ScrollBy          = 0x54;
