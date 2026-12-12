@@ -23,6 +23,7 @@ add_library(dinput8 SHARED
     src/coop_saveload.cpp
     src/coop_launcher.cpp
     src/coop_overlay.cpp
+    src/coop_qol.cpp
     src/test_harness.cpp
     src/dinput8.def
 )
@@ -41,6 +42,7 @@ target_link_libraries(dinput8 PRIVATE
     advapi32
     user32
     gdi32
+    winmm
 )
 
 if (MINGW)

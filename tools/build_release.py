@@ -37,6 +37,14 @@ wave_tier=1
 prod_tier=1
 econ_tier=1
 combat_bonus_pct=0
+
+[qol]
+; 60 FPS render (30Hz logic for exact 1.0x speed & multiplayer sync)
+target_fps=60
+; Smooth RMB/MMB camera drag panning
+camera_drag_pan=1
+; True borderless fullscreen (instant Alt+Tab, no minimize crashes)
+borderless_fullscreen=1
 """
 
 UNINSTALL_BAT = """@echo off
@@ -82,6 +90,11 @@ README_TXT = """============================================================
 
 УДАЛЕНИЕ:
   Запусти «Удалить_Кооп.bat» в папке с игрой — игра вернётся в оригинал.
+
+ВАЖНО (ЕСЛИ УСТАНОВЛЕН GENTOOL / GENPATCHER):
+  Если в папке с игрой лежит файл d3d8.dll (GenTool) и при запуске
+  появляется чёрный экран — временно переименуй d3d8.dll в d3d8.dll.bak.
+  Наш мод сам включает безрамочный фуллскрин, 60 FPS и плавную камеру ПКМ/СКМ!
 """
 
 

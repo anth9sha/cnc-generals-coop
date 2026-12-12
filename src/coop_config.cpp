@@ -88,6 +88,11 @@ void LoadCoopConfig(const char* gameDir) {
     g_coopConfig.netMode = static_cast<CoopNetMode>(GetPrivateProfileIntA("coop", "net_mode", 0, iniPath));
     g_coopConfig.difficulty = GetPrivateProfileIntA("coop", "difficulty", 1, iniPath);
     g_coopConfig.playBriefings = GetPrivateProfileIntA("coop", "play_briefings", 1, iniPath) != 0;
+    g_coopConfig.targetFps = GetPrivateProfileIntA("qol", "target_fps", 60, iniPath);
+    if (g_coopConfig.targetFps != 0 && g_coopConfig.targetFps < 30) g_coopConfig.targetFps = 30;
+    if (g_coopConfig.targetFps > 240) g_coopConfig.targetFps = 240;
+    g_coopConfig.cameraDragPan = GetPrivateProfileIntA("qol", "camera_drag_pan", 1, iniPath) != 0;
+    g_coopConfig.borderlessFullscreen = GetPrivateProfileIntA("qol", "borderless_fullscreen", 1, iniPath) != 0;
 
     GetPrivateProfileStringA("coop", "campaign", "USA", buf, sizeof(buf), iniPath);
     g_coopConfig.campaignName = buf;
@@ -163,6 +168,13 @@ void LoadCoopConfig(const char* gameDir) {
         int nm = std::atoi(envNet);
         if (nm >= 0 && nm <= 2) g_coopConfig.netMode = static_cast<CoopNetMode>(nm);
     }
+    if (const char* envFps = std::getenv("GENERALS_COOP_FPS")) {
+        int f = std::atoi(envFps);
+        if (f >= 30 && f <= 240) g_coopConfig.targetFps = f;
+    }
+    if (const char* envCam = std::getenv("GENERALS_COOP_CAM_DRAG")) {
+        g_coopConfig.cameraDragPan = std::atoi(envCam) != 0;
+    }
 
     CoopLog("Config loaded: enabled=%d netMode=%d map=%s diff=%d aiPreset=%d autoScale=%d combat=+%d%% localIP=0x%08X peers=%d",
             g_coopConfig.enabled ? 1 : 0,
@@ -201,4 +213,8 @@ void SaveCoopConfig(const char* gameDir) {
     WritePrivateProfileStringA("ai", "econ_tier", num, iniPath);
     std::snprintf(num, sizeof(num), "%d", g_coopConfig.ai.combatBonusPct);
     WritePrivateProfileStringA("ai", "combat_bonus_pct", num, iniPath);
+    std::snprintf(num, sizeof(num), "%d", g_coopConfig.targetFps);
+    WritePrivateProfileStringA("qol", "target_fps", num, iniPath);
+    WritePrivateProfileStringA("qol", "camera_drag_pan", g_coopConfig.cameraDragPan ? "1" : "0", iniPath);
+    WritePrivateProfileStringA("qol", "borderless_fullscreen", g_coopConfig.borderlessFullscreen ? "1" : "0", iniPath);
 }

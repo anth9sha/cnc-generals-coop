@@ -54,6 +54,11 @@ struct CoopConfig {
     uint32_t peerIps[8] = {};
     int peerCount = 0;
 
+    // Quality-of-life (60 FPS render / 30Hz logic, borderless fullscreen, smooth RMB/MMB camera drag)
+    int targetFps = 60;
+    bool cameraDragPan = true;
+    bool borderlessFullscreen = true;
+
     CoopAiScalingConfig ai;
 };
 

@@ -16,6 +16,7 @@ constexpr uintptr_t kPtr_TheGlobalData          = 0x0096B5BC;
 constexpr uintptr_t kPtr_TheMessageStream       = 0x0096B9E8;
 constexpr uintptr_t kPtr_TheCommandList         = 0x0096B9EC;
 constexpr uintptr_t kPtr_TheTerrainLogic        = 0x0096C9A0;
+constexpr uintptr_t kPtr_TheTacticalView        = 0x0096C9A4;
 constexpr uintptr_t kPtr_TheScriptEngine        = 0x0096C988;
 constexpr uintptr_t kPtr_ThePlayerList          = 0x0096C9B0;
 constexpr uintptr_t kPtr_TheNameKeyGenerator    = 0x0096CC3C;
@@ -43,7 +44,13 @@ constexpr uintptr_t kKey_multiplayerIsLocal     = 0x009738D8;
 constexpr uintptr_t kKey_playerIsHuman          = 0x00973950;
 
 // Struct field offsets (verified from disassembly + EA source)
+constexpr uintptr_t kOff_GameEngine_MaxFPS          = 0x08;   // Int m_maxFPS
 constexpr uintptr_t kOff_GlobalData_MapName         = 0x08;   // AsciiString
+constexpr uintptr_t kOff_GlobalData_UseFpsLimit     = 0x13;   // Bool m_useFpsLimit
+constexpr uintptr_t kOff_GlobalData_UseAltMouse     = 0x4C;   // Bool m_useAlternateMouse
+constexpr uintptr_t kOff_GlobalData_HorizScrollFac  = 0x7D8;  // Real m_horizontalScrollSpeedFactor
+constexpr uintptr_t kOff_GlobalData_VertScrollFac   = 0x7DC;  // Real m_verticalScrollSpeedFactor
+constexpr uintptr_t kOff_GlobalData_ScrollFactor    = 0x820;  // Real m_keyboardScrollFactor / ScrollFactor
 constexpr uintptr_t kOff_SidesList_NumSides         = 0x0C;   // Int
 constexpr uintptr_t kOff_SidesList_SidesBase        = 0x10;   // SideInfo[16], stride 0x0C, Dict at +0x04
 constexpr uintptr_t kStride_SideInfo                = 0x0C;
@@ -77,6 +84,7 @@ constexpr uintptr_t kOff_CampaignMgr_Difficulty     = 0x18;   // GameDifficulty
 constexpr uintptr_t kOff_Network_ConnMgr            = 0x08;   // ConnectionManager*
 constexpr uintptr_t kOff_Network_LastFrame          = 0x0C;   // UnsignedInt
 constexpr uintptr_t kOff_Network_RunAhead           = 0x14;   // Int
+constexpr uintptr_t kOff_Network_FrameRate          = 0x18;   // Int m_frameRate
 constexpr uintptr_t kOff_Network_LastExecFrame      = 0x1C;   // UnsignedInt
 constexpr uintptr_t kOff_GameWindow_Status          = 0x04;   // UnsignedInt (bit 0x10 = HIDDEN)
 constexpr uintptr_t kOff_GameWindow_Width           = 0x08;   // Int
@@ -151,6 +159,12 @@ constexpr uintptr_t kFn_ActiveBody_AttemptDamage    = 0x00638A40;
 constexpr uintptr_t kFn_AI_DestroyGroup             = 0x00498DD0;
 
 constexpr uintptr_t kFn_GameEngine_Update           = 0x0040B5C0;
+constexpr uintptr_t kFn_GameLogic_Update            = 0x00494BE0;
+
+// Vtable byte offsets
+constexpr uintptr_t kVtblOff_View_ScrollBy          = 0x54;
+constexpr uintptr_t kVtblOff_InGameUI_SetScrolling  = 0x7C;
+constexpr uintptr_t kVtblOff_InGameUI_SetScrollAmt  = 0x8C;
 
 // Mid-function patch sites inside GameLogic::startNewGame (0x00491880)
 constexpr uintptr_t kPatch_StartNewGame_PrepareMP   = 0x00492295; // call 0x4c23d0

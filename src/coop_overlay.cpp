@@ -43,6 +43,12 @@ int CoopLauncher_GetSquadCount();
 bool CoopLauncher_HasDiscoveredLanLobby(std::string& outHostName, std::string& outMission, int& outCount);
 void CoopLauncher_CreateLanLobby();
 void CoopLauncher_JoinLanLobby();
+
+void CoopQol_EnsureBorderlessFullscreen(HWND gameHwnd);
+void CoopQol_BeforeEngineUpdate();
+void CoopQol_AfterEngineUpdate();
+bool CoopQol_HandleWndMsg(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                          WNDPROC origWndProc, bool overlayInteractive, LRESULT& outResult);
 void CoopLauncher_LeaveLobby();
 bool CoopLauncher_IsLaunching();
 const wchar_t* CoopLauncher_GetLaunchStatusRu();
@@ -1082,6 +1088,8 @@ void CoopOverlay_TickWin32(HWND gameHwnd) {
     }
 }
 
+LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
 void __fastcall Hook_GameEngine_Update_Overlay(void* self, void* /*edx*/) {
     static bool firstTickLogged = false;
     if (!firstTickLogged) {
@@ -1089,20 +1097,30 @@ void __fastcall Hook_GameEngine_Update_Overlay(void* self, void* /*edx*/) {
         CoopLog("OverlayHooks: first GameEngine::update tick! self=%p headless=%d",
                 self, g_coopConfig.headlessInput ? 1 : 0);
     }
+    CoopQol_BeforeEngineUpdate();
     g_origGameEngineUpdate(self);
-    if (g_coopConfig.headlessInput || g_coopConfig.dumpScreenshots) return;
-
-    static bool steamTried = false;
-    HWND gameHwnd = *reinterpret_cast<HWND*>(gen108::kPtr_ApplicationHWnd);
-    if (!steamTried && gameHwnd) {
-        steamTried = true;
-        if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && !SteamNet_IsActive()) {
-            InitSteamCoop();
+    if (!g_coopConfig.headlessInput && !g_coopConfig.dumpScreenshots) {
+        static bool steamTried = false;
+        HWND gameHwnd = *reinterpret_cast<HWND*>(gen108::kPtr_ApplicationHWnd);
+        if (gameHwnd && IsWindow(gameHwnd)) {
+            if (!g_origWndProc) {
+                g_cachedHwnd = gameHwnd;
+                g_origWndProc = reinterpret_cast<WNDPROC>(
+                    SetWindowLongA(gameHwnd, GWL_WNDPROC, reinterpret_cast<LONG>(CoopOverlayWndProc)));
+            }
+            CoopQol_EnsureBorderlessFullscreen(gameHwnd);
+            if (!steamTried) {
+                steamTried = true;
+                if (g_coopConfig.netMode == CoopNetMode::SteamSpacewar && !SteamNet_IsActive()) {
+                    InitSteamCoop();
+                }
+            }
         }
+        CoopCampaign_PumpSideband();
+        CoopLauncher_Tick(gameHwnd);
+        CoopOverlay_TickWin32(gameHwnd);
     }
-    CoopCampaign_PumpSideband();
-    CoopLauncher_Tick(gameHwnd);
-    CoopOverlay_TickWin32(gameHwnd);
+    CoopQol_AfterEngineUpdate();
 }
 
 LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -1116,6 +1134,10 @@ LRESULT CALLBACK CoopOverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             my >= g_lastY && my <= g_lastY + g_lastH) {
             return 0;
         }
+    }
+    LRESULT qolRes = 0;
+    if (CoopQol_HandleWndMsg(hwnd, msg, wParam, lParam, g_origWndProc, interactive, qolRes)) {
+        return qolRes;
     }
     return CallWindowProcA(g_origWndProc, hwnd, msg, wParam, lParam);
 }
@@ -1286,13 +1308,42 @@ void CoopOverlay_Draw(IDirect3DDevice8* dev) {
     dev->SetPixelShader(prevPS);
 }
 
+using GetCommandLineAFn = LPSTR (WINAPI*)();
+GetCommandLineAFn g_origGetCommandLineA = nullptr;
+std::string g_patchedCmdLine;
+
+LPSTR WINAPI Hook_GetCommandLineA() {
+    if (!g_patchedCmdLine.empty()) {
+        return const_cast<LPSTR>(g_patchedCmdLine.c_str());
+    }
+    LPSTR orig = g_origGetCommandLineA ? g_origGetCommandLineA() : nullptr;
+    if (!orig) return orig;
+    g_patchedCmdLine = orig;
+    std::string lower = g_patchedCmdLine;
+    for (char& c : lower) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    if (lower.find("-win") == std::string::npos && lower.find("-nowin") == std::string::npos) {
+        g_patchedCmdLine += " -win";
+        CoopLog("OverlayHooks: auto-injected -win for borderless/windowed compatibility");
+    }
+    return const_cast<LPSTR>(g_patchedCmdLine.c_str());
+}
+
 bool InstallOverlayHooks() {
+    if (!g_coopConfig.headlessInput && !g_coopConfig.dumpScreenshots) {
+        if (MH_CreateHookApi(L"kernel32.dll", "GetCommandLineA",
+                             reinterpret_cast<LPVOID>(Hook_GetCommandLineA),
+                             reinterpret_cast<LPVOID*>(&g_origGetCommandLineA)) != MH_OK) {
+            CoopLog("OverlayHooks: WARNING failed to hook GetCommandLineA");
+        }
+    }
     if (MH_CreateHook(reinterpret_cast<LPVOID>(gen108::kFn_GameEngine_Update),
                       reinterpret_cast<LPVOID>(Hook_GameEngine_Update_Overlay),
                       reinterpret_cast<LPVOID*>(&g_origGameEngineUpdate)) != MH_OK) {
         CoopLog("OverlayHooks: ERROR hooking GameEngine::update (0x%08X)", gen108::kFn_GameEngine_Update);
         return false;
     }
-    CoopLog("OverlayHooks: initialized (D3D8-free Win32 layered overlay + authentic Main Menu CO-OP button)");
+    CoopLog("OverlayHooks: initialized (D3D8-free Win32 layered overlay + auto -win + authentic Main Menu CO-OP button)");
     return true;
 }
